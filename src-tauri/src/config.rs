@@ -70,58 +70,12 @@ fn default_info_panel_split() -> f32 {
   0.4
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ConfigFormatting {
-  #[serde(rename = "bitRate", default)]
-  pub bit_rate: ConfigBitRate,
-  #[serde(default)]
-  pub size: ConfigSize,
-}
-
-impl Default for ConfigFormatting {
-  fn default() -> Self {
-    Self {
-      bit_rate: Default::default(),
-      size: Default::default(),
-    }
-  }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(default)]
-pub struct ConfigBitRate {
-  #[serde(default)]
-  pub precision: FormatPrecision,
-  #[serde(default)]
-  pub unit: FormatUnit,
-}
-
-impl Default for ConfigBitRate {
-  fn default() -> Self {
-    Self {
-      precision: Default::default(),
-      unit: Default::default(),
-    }
-  }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(default)]
-pub struct ConfigSize {
-  #[serde(default)]
-  pub precision: FormatPrecision,
-  #[serde(default)]
-  pub unit: FormatUnit,
-}
-
-impl Default for ConfigSize {
-  fn default() -> Self {
-    Self {
-      precision: Default::default(),
-      unit: Default::default(),
-    }
-  }
+  #[serde(rename = "bitRate")]
+  pub bit_rate: ConfigNumberFormat,
+  pub size: ConfigNumberFormat,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -129,6 +83,7 @@ pub enum FormatPrecision {
   Zero,
   One,
   Two,
+  Three,
 }
 
 impl Default for FormatPrecision {
@@ -143,15 +98,37 @@ pub enum FormatUnit {
   KM,
   KMG,
   KMGT,
-  KMi,
-  KMiGi,
-  KMiGiTi,
 }
 
 impl Default for FormatUnit {
   fn default() -> Self {
     Self::KMGT
   }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub enum SizeUnits {
+  Binary,
+  Decimal,
+}
+
+impl Default for SizeUnits {
+  fn default() -> Self {
+    if cfg!(target_os = "macos") {
+      Self::Decimal
+    } else {
+      Self::Binary
+    }
+  }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(from = "crate::config_migration::StoredNumberFormat")]
+pub struct ConfigNumberFormat {
+  pub precision: FormatPrecision,
+  pub unit: FormatUnit,
+  #[serde(rename = "sizeUnits")]
+  pub size_units: SizeUnits,
 }
 
 impl Default for Config {
@@ -711,6 +688,13 @@ mod tests {
     assert_eq!(config.info_panel_split, 0.4);
     assert!(matches!(config.formatting.bit_rate.precision, FormatPrecision::Two));
     assert!(matches!(config.formatting.bit_rate.unit, FormatUnit::KMGT));
+    let expected = if cfg!(target_os = "macos") {
+      SizeUnits::Decimal
+    } else {
+      SizeUnits::Binary
+    };
+    assert_eq!(config.formatting.bit_rate.size_units, expected);
+    assert_eq!(config.formatting.size.size_units, expected);
     assert_eq!(config.window.position.x, -1);
     assert_eq!(config.window.position.y, -1);
     assert_eq!(config.window.size.width, 1200);
@@ -763,7 +747,8 @@ mod tests {
     assert!(!config.append_on_file_drop);
     assert!(matches!(config.display_mode, DisplayMode::Dark));
     assert!(matches!(config.language, Language::Ja));
-    assert!(matches!(config.formatting.bit_rate.unit, FormatUnit::KMi));
+    assert!(matches!(config.formatting.bit_rate.unit, FormatUnit::KM));
+    assert_eq!(config.formatting.bit_rate.size_units, SizeUnits::Decimal);
     assert!(matches!(config.formatting.bit_rate.precision, FormatPrecision::Two));
     assert!(matches!(config.formatting.size.unit, FormatUnit::KMGT));
     assert!(config.scan.enable_ssif_support);

@@ -514,11 +514,8 @@ export default function DiscDetail() {
     },
     [persistSplit]
   );
-  const sizePrecision = config?.formatting?.size?.precision ?? Protocol.FormatPrecision.Two;
-  const sizeUnit = config?.formatting?.size?.unit ?? Protocol.FormatUnit.KMGT;
-  const bitRatePrecision =
-    config?.formatting?.bitRate?.precision ?? Protocol.FormatPrecision.Two;
-  const bitRateUnit = config?.formatting?.bitRate?.unit ?? Protocol.FormatUnit.KMGT;
+  const sizeFormat = config?.formatting.size;
+  const bitRateFormat = config?.formatting.bitRate;
   const [selectedPlaylist, setSelectedPlaylist] = useState<string | null>(null);
   const [selectedStreamIndex, setSelectedStreamIndex] = useState<number | null>(null);
   // Reset stream selection when the user picks a different playlist so the
@@ -992,7 +989,7 @@ export default function DiscDetail() {
                   {t("disc.size")}:
                 </Typography>
                 <Typography variant="caption">
-                  {formatSize(disc.size, sizePrecision, sizeUnit)}
+                  {formatSize(disc.size, sizeFormat)}
                 </Typography>
               </Stack>
               <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
@@ -1299,11 +1296,11 @@ export default function DiscDetail() {
                       {p.chapters.length > 0 ? p.chapters.length : ""}
                     </TableCell>
                     <TableCell align="right">
-                      {formatSize(p.fileSize, sizePrecision, sizeUnit)}
+                      {formatSize(p.fileSize, sizeFormat)}
                     </TableCell>
                     <TableCell align="right">
                       {p.measuredSize > 0
-                        ? formatSize(p.measuredSize, sizePrecision, sizeUnit)
+                        ? formatSize(p.measuredSize, sizeFormat)
                         : "—"}
                     </TableCell>
                     {showActionsColumn && (
@@ -1443,8 +1440,7 @@ export default function DiscDetail() {
                   sortKey={streamSortKey}
                   sortDir={streamSortDir}
                   onSort={handleStreamSort}
-                  sizePrecision={sizePrecision}
-                  sizeUnit={sizeUnit}
+                  sizeFormat={sizeFormat}
                   showMkvToolNixButton={showMkvToolNixButton}
                   showBetterMediaInfoButton={showBetterMediaInfoButton}
                   showMpcHcButton={showMpcHcButton}
@@ -1496,10 +1492,8 @@ export default function DiscDetail() {
               <Paper variant="outlined" sx={{ overflow: "auto", minHeight: 0, flex: 1 }}>
                 <TrackTable
                   playlist={playlist}
-                  bitRatePrecision={bitRatePrecision}
-                  bitRateUnit={bitRateUnit}
-                  sizePrecision={sizePrecision}
-                  sizeUnit={sizeUnit}
+                  bitRateFormat={bitRateFormat}
+                  sizeFormat={sizeFormat}
                 />
               </Paper>
             </>
@@ -1574,8 +1568,7 @@ function StreamClipTable({
   sortKey,
   sortDir,
   onSort,
-  sizePrecision,
-  sizeUnit,
+  sizeFormat,
   showMkvToolNixButton,
   showBetterMediaInfoButton,
   showMpcHcButton,
@@ -1589,8 +1582,7 @@ function StreamClipTable({
   sortKey: StreamSortKey;
   sortDir: SortDir;
   onSort: (k: StreamSortKey) => void;
-  sizePrecision: Protocol.FormatPrecision;
-  sizeUnit: Protocol.FormatUnit;
+  sizeFormat?: Protocol.ConfigNumberFormat;
   showMkvToolNixButton: boolean;
   showBetterMediaInfoButton: boolean;
   showMpcHcButton: boolean;
@@ -1759,11 +1751,11 @@ function StreamClipTable({
               <TableCell align="right">{index}</TableCell>
               <TableCell>{formatLength45k(clip.length)}</TableCell>
               <TableCell align="right">
-                {formatSize(clip.fileSize, sizePrecision, sizeUnit)}
+                {formatSize(clip.fileSize, sizeFormat)}
               </TableCell>
               <TableCell align="right">
                 {clip.measuredSize > 0
-                  ? formatSize(clip.measuredSize, sizePrecision, sizeUnit)
+                  ? formatSize(clip.measuredSize, sizeFormat)
                   : "—"}
               </TableCell>
               {showActionsColumn && (
@@ -1835,16 +1827,12 @@ function StreamClipTable({
 /** The Track table: video → audio → graphics+text streams of the playlist. */
 function TrackTable({
   playlist,
-  bitRatePrecision,
-  bitRateUnit,
-  sizePrecision,
-  sizeUnit,
+  bitRateFormat,
+  sizeFormat,
 }: {
   playlist: Protocol.PlaylistInfo;
-  bitRatePrecision: Protocol.FormatPrecision;
-  bitRateUnit: Protocol.FormatUnit;
-  sizePrecision: Protocol.FormatPrecision;
-  sizeUnit: Protocol.FormatUnit;
+  bitRateFormat?: Protocol.ConfigNumberFormat;
+  sizeFormat?: Protocol.ConfigNumberFormat;
 }) {
   const { t } = useTranslation();
   const tracks = useMemo(
@@ -1902,7 +1890,7 @@ function TrackTable({
                 <TableCell>{s.codecShortName || s.codecName}</TableCell>
                 <TableCell>{s.languageName || s.languageCode}</TableCell>
                 <TableCell align="right">
-                  {formatBitRate(bitRate, bitRatePrecision, bitRateUnit)}
+                  {formatBitRate(bitRate, bitRateFormat)}
                 </TableCell>
                 <TableCell>
                   {s.description.length > 40 ? (
@@ -1915,12 +1903,12 @@ function TrackTable({
                 </TableCell>
                 <TableCell align="right">
                   {s.estimatedSize > 0
-                    ? formatSize(s.estimatedSize, sizePrecision, sizeUnit)
+                    ? formatSize(s.estimatedSize, sizeFormat)
                     : ""}
                 </TableCell>
                 <TableCell align="right">
                   {s.measuredSize > 0
-                    ? formatSize(s.measuredSize, sizePrecision, sizeUnit)
+                    ? formatSize(s.measuredSize, sizeFormat)
                     : "—"}
                 </TableCell>
               </TableRow>

@@ -2,6 +2,8 @@
 
 ## 0.4.0
 
+* Added a choice of binary or decimal units and up to three decimal places for sizes and bit rates.
+
 ### Performance
 
 * Faster disc open: each stream's codec details are cached for the open disc, so clips that repeat already-scanned streams are no longer re-read.

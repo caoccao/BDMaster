@@ -96,6 +96,7 @@ function BitRateChart({ playlistName, data }: { playlistName: string; data: Char
   const { t } = useTranslation();
   const theme = useTheme();
   const chartRef = useRef<ReactECharts | null>(null);
+  const bitRateFormat = useAppStore((s) => s.config?.formatting.bitRate);
   const setNotification = useAppStore((s) => s.setDialogNotification);
 
   const sortedData = useMemo(
@@ -161,7 +162,7 @@ function BitRateChart({ playlistName, data }: { playlistName: string; data: Char
     const mutedColor = theme.palette.text.secondary;
     const gridColor = theme.palette.divider;
     const axisFormatter = (value: number) => formatLengthSeconds(value * 60);
-    const bitrateFormatter = (value: number) => `${trimChartNumber(value)} Mbps`;
+    const bitrateFormatter = (value: number) => formatBitRate(value, bitRateFormat) || "0 bps";
     // Window labels double as ECharts series names and legend keys, so compute
     // them once and reuse to keep the (translated) strings in sync.
     const oneSecLabel = t("disc.window1Sec");
@@ -246,7 +247,6 @@ function BitRateChart({ playlistName, data }: { playlistName: string; data: Char
       },
       yAxis: {
         type: "value",
-        name: "Mbps",
         min: 0,
         axisLabel: {
           color: mutedColor,
@@ -276,7 +276,7 @@ function BitRateChart({ playlistName, data }: { playlistName: string; data: Char
         chartSeries(tenSecLabel, seriesData.ten),
       ],
     };
-  }, [handleSaveChart, seriesData, stats.duration, t, theme]);
+  }, [bitRateFormat, handleSaveChart, seriesData, stats.duration, t, theme]);
 
   if (data.length === 0) {
     return <Typography variant="body2">{t("disc.noBitRateData")}</Typography>;
@@ -289,8 +289,8 @@ function BitRateChart({ playlistName, data }: { playlistName: string; data: Char
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1, height: "100%", minHeight: 360 }}>
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-        <Chip size="small" label={`${t("disc.peak")} ${formatBitRate(stats.peak)}`} />
-        <Chip size="small" label={`${t("disc.average")} ${formatBitRate(stats.average)}`} />
+        <Chip size="small" label={`${t("disc.peak")} ${formatBitRate(stats.peak, bitRateFormat)}`} />
+        <Chip size="small" label={`${t("disc.average")} ${formatBitRate(stats.average, bitRateFormat)}`} />
         <Chip size="small" label={`${t("disc.length")} ${formatLengthSeconds(stats.duration)}`} />
         <Chip size="small" label={`${sortedData.length.toLocaleString()} ${t("disc.samples")}`} />
       </Stack>
@@ -319,7 +319,7 @@ function rollingAverageSeries(samples: ChartSample[], windowSeconds: number): Ch
       start++;
     }
     const count = end - start + 1;
-    points.push([sample.time / 60, sum / count / 1_000_000]);
+    points.push([sample.time / 60, sum / count]);
   }
   return points;
 }
@@ -370,11 +370,4 @@ function dataUrlToBytes(dataUrl: string): number[] {
 function stripExtension(fileName: string): string {
   const trimmed = fileName.trim() || "bitrate";
   return trimmed.replace(/\.[^.\\/]+$/, "").replace(/[<>:"/\\|?*]+/g, "_");
-}
-
-function trimChartNumber(value: number): string {
-  if (!Number.isFinite(value)) {
-    return "0";
-  }
-  return value.toFixed(value >= 100 ? 0 : 2).replace(/\.?0+$/, "");
 }

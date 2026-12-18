@@ -430,13 +430,6 @@ export default function Config() {
     }
   };
 
-  const updateFormattingBitRate = (patch: Partial<Protocol.ConfigBitRate>) => {
-    updateFormatting({ bitRate: { ...draft.formatting.bitRate, ...patch } });
-  };
-  const updateFormattingSize = (patch: Partial<Protocol.ConfigSize>) => {
-    updateFormatting({ size: { ...draft.formatting.size, ...patch } });
-  };
-
   const getThemeLabel = (theme: Protocol.Theme) =>
     t(`settings.themeNames.${theme}`, { defaultValue: theme });
 
@@ -558,93 +551,58 @@ export default function Config() {
   const formattingPanel = (
     <Box>
       <SectionHeader icon={<FormatIcon fontSize="small" />} title={t("settings.formatting")} />
-      <Stack>
-        <Typography variant="body2" sx={{ fontWeight: 500, mb: 1 }}>
-          {t("settings.bitRate")}
-        </Typography>
-        <Box sx={{ display: "flex", gap: 2, mb: 2 }}>
-          <Box sx={{ flex: 1 }}>
-            <Typography variant="caption" color="text.secondary">
-              {t("settings.precision")}
-            </Typography>
-            <FormControl size="small" fullWidth sx={{ mt: 0.5 }}>
-              <Select
-                value={draft.formatting.bitRate.precision}
-                onChange={(e) =>
-                  updateFormattingBitRate({ precision: e.target.value as Protocol.FormatPrecision })
-                }
-              >
-                {Protocol.getFormatPrecisions().map((p) => (
-                  <MenuItem key={p} value={p}>
-                    {Protocol.getFormatPrecisionLabel(p)}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Box>
-          <Box sx={{ flex: 1 }}>
-            <Typography variant="caption" color="text.secondary">
-              {t("settings.unit")}
-            </Typography>
-            <FormControl size="small" fullWidth sx={{ mt: 0.5 }}>
-              <Select
-                value={draft.formatting.bitRate.unit}
-                onChange={(e) =>
-                  updateFormattingBitRate({ unit: e.target.value as Protocol.FormatUnit })
-                }
-              >
-                {Protocol.getFormatUnits().map((u) => (
-                  <MenuItem key={u} value={u}>
-                    {Protocol.getFormatUnitLabel(u)}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Box>
-        </Box>
-        <Typography variant="body2" sx={{ fontWeight: 500, mb: 1 }}>
-          {t("settings.size")}
-        </Typography>
-        <Box sx={{ display: "flex", gap: 2 }}>
-          <Box sx={{ flex: 1 }}>
-            <Typography variant="caption" color="text.secondary">
-              {t("settings.precision")}
-            </Typography>
-            <FormControl size="small" fullWidth sx={{ mt: 0.5 }}>
-              <Select
-                value={draft.formatting.size.precision}
-                onChange={(e) =>
-                  updateFormattingSize({ precision: e.target.value as Protocol.FormatPrecision })
-                }
-              >
-                {Protocol.getFormatPrecisions().map((p) => (
-                  <MenuItem key={p} value={p}>
-                    {Protocol.getFormatPrecisionLabel(p)}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Box>
-          <Box sx={{ flex: 1 }}>
-            <Typography variant="caption" color="text.secondary">
-              {t("settings.unit")}
-            </Typography>
-            <FormControl size="small" fullWidth sx={{ mt: 0.5 }}>
-              <Select
-                value={draft.formatting.size.unit}
-                onChange={(e) =>
-                  updateFormattingSize({ unit: e.target.value as Protocol.FormatUnit })
-                }
-              >
-                {Protocol.getFormatUnits().map((u) => (
-                  <MenuItem key={u} value={u}>
-                    {Protocol.getFormatUnitLabel(u)}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Box>
-        </Box>
+      <Stack spacing={2}>
+        {(["bitRate", "size"] as const).map((key) => {
+          const format = draft.formatting[key];
+          const update = (changes: Partial<Protocol.ConfigNumberFormat>) =>
+            updateFormatting({ [key]: { ...format, ...changes } });
+          const label = t(`settings.${key}`);
+          return (
+            <Box key={key} role="group" aria-label={label}>
+              <Typography variant="body2" sx={{ fontWeight: 500, mb: 1 }}>{label}</Typography>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
+                <FormControl size="small" sx={{ flex: "1 1 112px" }}>
+                  <Typography variant="caption" color="text.secondary">{t("settings.precision")}</Typography>
+                  <Select
+                    sx={{ mt: 0.5 }}
+                    inputProps={{ "aria-label": t("settings.precision") }}
+                    value={format.precision}
+                    onChange={(e) => update({ precision: e.target.value as Protocol.FormatPrecision })}
+                  >
+                    {Protocol.getFormatPrecisions().map((p) => (
+                      <MenuItem key={p} value={p}>{Protocol.getFormatPrecisionLabel(p)}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <FormControl size="small" sx={{ flex: "1 1 112px" }}>
+                  <Typography variant="caption" color="text.secondary">{t("settings.unit")}</Typography>
+                  <Select
+                    sx={{ mt: 0.5 }}
+                    inputProps={{ "aria-label": t("settings.unit") }}
+                    value={format.unit}
+                    onChange={(e) => update({ unit: e.target.value as Protocol.FormatUnit })}
+                  >
+                    {Protocol.getFormatUnits().map((unit) => (
+                      <MenuItem key={unit} value={unit}>{Protocol.getFormatUnitLabel(unit)}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <FormControl size="small" sx={{ flex: "1.5 1 264px" }}>
+                  <Typography variant="caption" color="text.secondary">{t("settings.sizeUnits")}</Typography>
+                  <Select
+                    sx={{ mt: 0.5 }}
+                    inputProps={{ "aria-label": t("settings.sizeUnits") }}
+                    value={format.sizeUnits}
+                    onChange={(e) => update({ sizeUnits: e.target.value as Protocol.SizeUnits })}
+                  >
+                    <MenuItem value={Protocol.SizeUnits.Binary}>{t("settings.sizeUnitsBinary")}</MenuItem>
+                    <MenuItem value={Protocol.SizeUnits.Decimal}>{t("settings.sizeUnitsDecimal")}</MenuItem>
+                  </Select>
+                </FormControl>
+              </Box>
+            </Box>
+          );
+        })}
       </Stack>
     </Box>
   );

@@ -258,8 +258,6 @@ export function generateQuickSummaryReport(
   labelOverrides?: Partial<ReportLabels>
 ): string {
   const labels = createReportLabels(labelOverrides);
-  const sizePrecision = formatting?.size.precision ?? Protocol.FormatPrecision.Two;
-  const sizeUnit = formatting?.size.unit ?? Protocol.FormatUnit.KMGT;
   const out: string[] = [];
   const protection =
     `${disc.isUHD ? "UHD " : ""}${disc.is4K ? "4K " : ""}${disc.is3D ? "3D " : ""}` +
@@ -271,7 +269,7 @@ export function generateQuickSummaryReport(
   line(out, `  ${labels.discTitle}: ${disc.discTitle || labels.none}`);
   line(out, `  ${labels.discVolume}: ${disc.volumeLabel || labels.none}`);
   line(out, `  ${labels.discPath}: ${disc.path}`);
-  line(out, `  ${labels.discSize}: ${disc.size} (${formatSize(disc.size, sizePrecision, sizeUnit)})`);
+  line(out, `  ${labels.discSize}: ${disc.size} (${formatSize(disc.size, formatting?.size)})`);
   line(out, `  ${labels.protection}: ${protection}`);
   line(out);
 
@@ -292,7 +290,7 @@ export function generateQuickSummaryReport(
     line(out, "----------");
     line(out, `  ${labels.length}: ${format45k(playlist.totalLength)}`);
     const size = playlistSize(playlist);
-    line(out, `  ${labels.size}:   ${size} ${labels.bytes} (${formatSize(size, sizePrecision, sizeUnit)})`);
+    line(out, `  ${labels.size}:   ${size} ${labels.bytes} (${formatSize(size, formatting?.size)})`);
     line(out, `  ${labels.chapters}: ${playlist.chapters.length}`);
     if (playlist.videoStreams.length > 0) {
       line(out);
@@ -854,8 +852,6 @@ export function generateQuickSummaryReportDocument(
   labelOverrides?: Partial<ReportLabels>
 ): ReportDocument {
   const labels = createReportLabels(labelOverrides);
-  const sizePrecision = formatting?.size.precision ?? Protocol.FormatPrecision.Two;
-  const sizeUnit = formatting?.size.unit ?? Protocol.FormatUnit.KMGT;
   const protection =
     `${disc.isUHD ? "UHD " : ""}${disc.is4K ? "4K " : ""}${disc.is3D ? "3D " : ""}` +
     `${disc.is50Hz ? "50Hz " : ""}${disc.isBdJava ? "BD-Java " : ""}` +
@@ -868,7 +864,7 @@ export function generateQuickSummaryReportDocument(
           [labels.discTitle, disc.discTitle || labels.none],
           [labels.discVolume, disc.volumeLabel || labels.none],
           [labels.discPath, disc.path],
-          [labels.discSize, `${disc.size} (${formatSize(disc.size, sizePrecision, sizeUnit)})`],
+          [labels.discSize, `${disc.size} (${formatSize(disc.size, formatting?.size)})`],
           [labels.protection, protection],
         ], labels),
       ],
@@ -893,7 +889,7 @@ export function generateQuickSummaryReportDocument(
     const tables: ReportTable[] = [
       keyValueTable([
         [labels.length, format45k(playlist.totalLength)],
-        [labels.size, `${playlistSize(playlist)} ${labels.bytes} (${formatSize(playlistSize(playlist), sizePrecision, sizeUnit)})`],
+        [labels.size, `${playlistSize(playlist)} ${labels.bytes} (${formatSize(playlistSize(playlist), formatting?.size)})`],
         [labels.chapters, playlist.chapters.length],
       ], labels),
     ];

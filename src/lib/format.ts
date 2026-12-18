@@ -24,59 +24,12 @@ export function shrinkFileName(fileName: string, maxLength: number): string {
   return fileName;
 }
 
-interface FormatTier {
-  divisor: number;
-  label: string;
-}
-
 function precisionToDecimalPlaces(p: Protocol.FormatPrecision): number {
   switch (p) {
     case Protocol.FormatPrecision.Zero: return 0;
     case Protocol.FormatPrecision.One: return 1;
     case Protocol.FormatPrecision.Two: return 2;
-  }
-}
-
-function unitToTiers(u: Protocol.FormatUnit): FormatTier[] {
-  switch (u) {
-    case Protocol.FormatUnit.K:
-      return [{ divisor: 1024, label: "K" }];
-    case Protocol.FormatUnit.KM:
-      return [
-        { divisor: 1024, label: "K" },
-        { divisor: 1048576, label: "M" },
-      ];
-    case Protocol.FormatUnit.KMG:
-      return [
-        { divisor: 1024, label: "K" },
-        { divisor: 1048576, label: "M" },
-        { divisor: 1073741824, label: "G" },
-      ];
-    case Protocol.FormatUnit.KMGT:
-      return [
-        { divisor: 1024, label: "K" },
-        { divisor: 1048576, label: "M" },
-        { divisor: 1073741824, label: "G" },
-        { divisor: 1099511627776, label: "T" },
-      ];
-    case Protocol.FormatUnit.KMi:
-      return [
-        { divisor: 1e3, label: "Ki" },
-        { divisor: 1e6, label: "Mi" },
-      ];
-    case Protocol.FormatUnit.KMiGi:
-      return [
-        { divisor: 1e3, label: "Ki" },
-        { divisor: 1e6, label: "Mi" },
-        { divisor: 1e9, label: "Gi" },
-      ];
-    case Protocol.FormatUnit.KMiGiTi:
-      return [
-        { divisor: 1e3, label: "Ki" },
-        { divisor: 1e6, label: "Mi" },
-        { divisor: 1e9, label: "Gi" },
-        { divisor: 1e12, label: "Ti" },
-      ];
+    case Protocol.FormatPrecision.Three: return 3;
   }
 }
 
@@ -93,40 +46,27 @@ function trimFractionZeros(value: string): string {
   return v;
 }
 
-export function formatSize(
-  bytes: number,
-  precision: Protocol.FormatPrecision = Protocol.FormatPrecision.Two,
-  unit: Protocol.FormatUnit = Protocol.FormatUnit.KMGT
-): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return "0";
-  }
-  const dp = precisionToDecimalPlaces(precision);
-  const tiers = unitToTiers(unit);
-  for (let i = tiers.length - 1; i >= 0; i--) {
-    if (bytes >= tiers[i].divisor) {
-      return `${trimFractionZeros((bytes / tiers[i].divisor).toFixed(dp))} ${tiers[i].label}B`;
+function formatScaledValue(value: number, suffix: string, format?: Protocol.ConfigNumberFormat): string {
+  const precision = format?.precision ?? Protocol.FormatPrecision.Two;
+  const unit = format?.unit ?? Protocol.FormatUnit.KMGT;
+  const base = (format?.sizeUnits ?? Protocol.defaultSizeUnits) === Protocol.SizeUnits.Binary ? 1024 : 1000;
+  // Each character of the unit (K, KM, KMG, KMGT) represents one power of the base.
+  for (let i = unit.length - 1; i >= 0; i--) {
+    const divisor = base ** (i + 1);
+    if (value >= divisor) {
+      const scaled = (value / divisor).toFixed(precisionToDecimalPlaces(precision));
+      return `${trimFractionZeros(scaled)} ${unit[i]}${suffix}`;
     }
   }
-  return `${bytes} B`;
+  return `${value} ${suffix}`;
 }
 
-export function formatBitRate(
-  bps: number,
-  precision: Protocol.FormatPrecision = Protocol.FormatPrecision.Two,
-  unit: Protocol.FormatUnit = Protocol.FormatUnit.KMGT
-): string {
-  if (!Number.isFinite(bps) || bps <= 0) {
-    return "";
-  }
-  const dp = precisionToDecimalPlaces(precision);
-  const tiers = unitToTiers(unit);
-  for (let i = tiers.length - 1; i >= 0; i--) {
-    if (bps >= tiers[i].divisor) {
-      return `${trimFractionZeros((bps / tiers[i].divisor).toFixed(dp))} ${tiers[i].label}bps`;
-    }
-  }
-  return `${bps} bps`;
+export function formatSize(bytes: number, format?: Protocol.ConfigNumberFormat): string {
+  return Number.isFinite(bytes) && bytes > 0 ? formatScaledValue(bytes, "B", format) : "0";
+}
+
+export function formatBitRate(bps: number, format?: Protocol.ConfigNumberFormat): string {
+  return Number.isFinite(bps) && bps > 0 ? formatScaledValue(bps, "bps", format) : "";
 }
 
 export function formatPid(pid: number): string {

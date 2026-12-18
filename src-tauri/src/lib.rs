@@ -45,6 +45,7 @@ fn configure_linux_webkit_renderer() {
 mod bdrom;
 mod bettermediainfo;
 mod config;
+mod config_migration;
 mod constants;
 mod controller;
 mod mkvtoolnix;
