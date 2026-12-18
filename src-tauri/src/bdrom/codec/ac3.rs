@@ -19,7 +19,9 @@
  * Faithful port of TSCodecAC3.cs.
  */
 
-use super::stream_buffer::{SeekOrigin, TSStreamBuffer};
+use std::io::SeekFrom;
+
+use super::stream_buffer::TSStreamBuffer;
 use crate::bdrom::types::{TSAudioMode, TSStreamType};
 use crate::protocol::TSStreamInfo;
 
@@ -71,7 +73,7 @@ pub fn scan(stream: &mut TSStreamInfo, buffer: &mut TSStreamBuffer) {
     None => return,
   };
   let mut bsid: u32 = ((hdr[3] & 0xF8) >> 3) as u32;
-  buffer.seek(-4, SeekOrigin::Current);
+  buffer.seek(SeekFrom::Current(-4));
 
   let st = TSStreamType::from_u8(stream.stream_type);
 
@@ -193,7 +195,7 @@ pub fn scan(stream: &mut TSStreamInfo, buffer: &mut TSStreamBuffer) {
         emdf_found = true;
         break;
       }
-      buffer.seek(-2, SeekOrigin::Current);
+      buffer.seek(SeekFrom::Current(-2));
       buffer.bs_skip_bits_default(1);
       if buffer.position() >= buffer.len() {
         break;

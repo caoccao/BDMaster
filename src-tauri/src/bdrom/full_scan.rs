@@ -1881,29 +1881,17 @@ mod tests {
     streams.insert(
       0x1011,
       m2ts::StreamStats {
-        pid: 0x1011,
-        stream_type: 0x1b,
         total_bytes: 300,
-        packet_count: 6,
-        packet_seconds: 3.0,
         diagnostics: diagnostics(100, 2, true),
-        pes_sample: Vec::new(),
-        pes_in_progress: Vec::new(),
-        pes_started: false,
+        ..Default::default()
       },
     );
     streams.insert(
       0x1100,
       m2ts::StreamStats {
-        pid: 0x1100,
-        stream_type: 0x81,
         total_bytes: 60,
-        packet_count: 3,
-        packet_seconds: 0.0,
         diagnostics: diagnostics(20, 1, false),
-        pes_sample: Vec::new(),
-        pes_in_progress: Vec::new(),
-        pes_started: false,
+        ..Default::default()
       },
     );
     let result = m2ts::M2tsScanResult {
@@ -1954,11 +1942,7 @@ mod tests {
     streams.insert(
       0x1011,
       m2ts::StreamStats {
-        pid: 0x1011,
-        stream_type: 0x1b,
         total_bytes: 100,
-        packet_count: 2,
-        packet_seconds: 1.0,
         diagnostics: vec![m2ts::StreamDiagnostic {
           marker: 1.0,
           interval: 1.0,
@@ -1966,9 +1950,7 @@ mod tests {
           packets: 2,
           has_frame: true,
         }],
-        pes_sample: Vec::new(),
-        pes_in_progress: Vec::new(),
-        pes_started: false,
+        ..Default::default()
       },
     );
     let result = m2ts::M2tsScanResult {
@@ -2054,15 +2036,8 @@ mod tests {
     streams.insert(
       0x1011,
       m2ts::StreamStats {
-        pid: 0x1011,
-        stream_type: 0x1b,
         total_bytes: 8000,
-        packet_count: 1,
-        packet_seconds: 0.0,
-        diagnostics: Vec::new(),
-        pes_sample: Vec::new(),
-        pes_in_progress: Vec::new(),
-        pes_started: false,
+        ..Default::default()
       },
     );
     let progress = m2ts::M2tsScanProgress {

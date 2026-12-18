@@ -265,9 +265,8 @@ pub fn finalize_description(stream: &mut TSStreamInfo) {
   }
 }
 
-/// Convenience to refine an entire stream from a single PES sample. Used by
-/// the lightweight enrichment path before deep per-PES scanning.
-pub fn refine_from_pes(stream: &mut TSStreamInfo, sample: &[u8]) {
+#[cfg(test)]
+fn refine_from_pes(stream: &mut TSStreamInfo, sample: &[u8]) {
   let mut state = CodecScanState::default();
   scan_stream(stream, &mut state, sample, 0, false, false);
   finalize_description(stream);

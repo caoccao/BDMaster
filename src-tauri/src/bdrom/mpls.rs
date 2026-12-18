@@ -20,13 +20,13 @@
  */
 
 use anyhow::{Result, anyhow};
-use std::path::Path;
 
 use super::types::*;
 
 #[derive(Debug, Clone)]
 pub struct PlaylistFile {
   pub name: String,
+  #[cfg(test)]
   pub file_type: String,
   pub mvc_base_view_r: bool,
   pub stream_clips: Vec<PlaylistStreamClip>,
@@ -129,17 +129,6 @@ impl<'a> Reader<'a> {
   fn skip(&mut self, len: usize) -> Result<()> {
     self.seek(self.pos.saturating_add(len))
   }
-}
-
-pub fn parse_mpls(path: &Path) -> Result<PlaylistFile> {
-  let data = std::fs::read(path)?;
-  parse_mpls_bytes(
-    path
-      .file_name()
-      .map(|n| n.to_string_lossy().to_uppercase())
-      .unwrap_or_default(),
-    &data,
-  )
 }
 
 pub fn parse_mpls_bytes(name: String, data: &[u8]) -> Result<PlaylistFile> {
@@ -316,6 +305,7 @@ pub fn parse_mpls_bytes(name: String, data: &[u8]) -> Result<PlaylistFile> {
 
   Ok(PlaylistFile {
     name,
+    #[cfg(test)]
     file_type,
     mvc_base_view_r,
     stream_clips,

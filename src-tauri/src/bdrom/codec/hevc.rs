@@ -30,26 +30,18 @@ pub struct VideoParamSet {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct XXLData {
-  pub bit_rate_value: u64,
-  pub cpb_size_value: u64,
-  pub cbr_flag: bool,
-}
-
-#[derive(Debug, Clone, Default)]
 pub struct XXL {
-  pub sched_sel: Vec<XXLData>,
+  /// Buffering-period SEI contains one delay pair per coded picture buffer.
+  pub cpb_count: u32,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct XXLCommon {
   pub sub_pic_hrd_params_present_flag: bool,
-  pub du_cpb_removal_delay_increment_length_minus1: u16,
   pub dpb_output_delay_du_length_minus1: u16,
   pub initial_cpb_removal_delay_length_minus1: u16,
   pub au_cpb_removal_delay_length_minus1: u16,
   pub dpb_output_delay_length_minus1: u16,
-  pub valid: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -57,21 +49,13 @@ pub struct VUIParameters {
   pub nal: Option<XXL>,
   pub vcl: Option<XXL>,
   pub xxl_common: Option<XXLCommon>,
-  pub num_units_in_tick: u32,
-  pub time_scale: u32,
-  pub sar_width: u16,
-  pub sar_height: u16,
-  pub aspect_ratio_idc: u8,
-  pub video_format: u8,
   pub video_full_range_flag: u8,
   pub colour_primaries: u8,
   pub transfer_characteristics: u8,
   pub matrix_coefficients: u8,
-  pub aspect_ratio_info_present_flag: bool,
   pub video_signal_type_present_flag: bool,
   pub frame_field_info_present_flag: bool,
   pub colour_description_present_flag: bool,
-  pub timing_info_present_flag: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -81,21 +65,11 @@ pub struct SeqParameterSet {
   pub tier_flag: bool,
   pub profile_idc: u32,
   pub level_idc: u32,
-  pub pic_width_in_luma_samples: u32,
-  pub pic_height_in_luma_samples: u32,
-  pub conf_win_left_offset: u32,
-  pub conf_win_right_offset: u32,
-  pub conf_win_top_offset: u32,
-  pub conf_win_bottom_offset: u32,
-  pub video_parameter_set_id: u8,
   pub chroma_format_idc: u8,
-  pub separate_colour_plane_flag: bool,
-  pub log2_max_pic_order_cnt_lsb_minus4: u8,
   pub bit_depth_luma_minus8: u8,
   pub bit_depth_chroma_minus8: u8,
   pub general_progressive_source_flag: bool,
   pub general_interlaced_source_flag: bool,
-  pub general_frame_only_constraint_flag: bool,
   pub valid: bool,
 }
 
@@ -113,12 +87,8 @@ impl SeqParameterSet {
 
 #[derive(Debug, Clone, Default)]
 pub struct PicParameterSet {
-  pub seq_parameter_set_id: u8,
-  pub num_ref_idx_l0_default_active_minus1: u8,
-  pub num_ref_idx_l1_default_active_minus1: u8,
   pub num_extra_slice_header_bits: u8,
   pub dependent_slice_segments_enabled_flag: bool,
-  pub valid: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -267,7 +237,6 @@ struct State {
   level_idc: u32,
   general_progressive_source_flag: bool,
   general_interlaced_source_flag: bool,
-  general_frame_only_constraint_flag: bool,
   extended: ExtendedDataSet,
   is_hdr10_plus: bool,
   chroma_sample_loc_type_top_field: u32,
@@ -289,7 +258,6 @@ pub fn scan(
     level_idc: 0,
     general_progressive_source_flag: false,
     general_interlaced_source_flag: false,
-    general_frame_only_constraint_flag: false,
     // Carry forward parameter sets parsed from earlier PES payloads.
     extended: std::mem::take(&mut persistent.extended),
     is_hdr10_plus: persistent.is_hdr10_plus,
@@ -528,9 +496,7 @@ fn video_parameter_set(buffer: &mut TSStreamBuffer, st: &mut State) {
   let temp_b = buffer.read_bool(true);
   let from = if temp_b { 0 } else { max_sub_layers };
   for _ in from..=max_sub_layers {
-    for _ in 0..3 {
-      buffer.skip_exp(true);
-    }
+    buffer.skip_exp_multi(3, true);
   }
   let vps_max_layer_id = buffer.read_bits2(6, true) as u32;
   let vps_num_layer_sets_minus1 = buffer.read_exp(true);
@@ -587,12 +553,6 @@ fn seq_parameter_set(buffer: &mut TSStreamBuffer, st: &mut State) {
   if st.is_initialized {
     return;
   }
-  let mut conf_win_left_offset = 0u32;
-  let mut conf_win_right_offset = 0u32;
-  let mut conf_win_top_offset = 0u32;
-  let mut conf_win_bottom_offset = 0u32;
-  let mut separate_colour_plane_flag = false;
-
   let video_parameter_set_id = buffer.read_bits2(4, true) as usize;
   if video_parameter_set_id >= st.extended.video_param_sets.len() {
     return;
@@ -609,15 +569,15 @@ fn seq_parameter_set(buffer: &mut TSStreamBuffer, st: &mut State) {
     return;
   }
   if chroma_format_idc == 3 {
-    separate_colour_plane_flag = buffer.read_bool(true);
+    buffer.read_bool(true); // separate_colour_plane_flag
   }
-  let pic_width_in_luma_samples = buffer.read_exp(true);
-  let pic_height_in_luma_samples = buffer.read_exp(true);
+  // Display dimensions come from MPLS. Consume the SPS dimensions and crop offsets.
+  buffer.read_exp(true); // pic_width_in_luma_samples
+  buffer.read_exp(true); // pic_height_in_luma_samples
   if buffer.read_bool(true) {
-    conf_win_left_offset = buffer.read_exp(true);
-    conf_win_right_offset = buffer.read_exp(true);
-    conf_win_top_offset = buffer.read_exp(true);
-    conf_win_bottom_offset = buffer.read_exp(true);
+    for _ in 0..4 {
+      buffer.read_exp(true);
+    }
   }
 
   let bit_depth_luma_minus8 = buffer.read_exp(true);
@@ -639,13 +599,9 @@ fn seq_parameter_set(buffer: &mut TSStreamBuffer, st: &mut State) {
     max_sub_layers_minus1
   };
   for _ in from..=max_sub_layers_minus1 {
-    for _ in 0..3 {
-      buffer.skip_exp(true);
-    }
+    buffer.skip_exp_multi(3, true);
   }
-  for _ in 0..6 {
-    buffer.skip_exp(true);
-  }
+  buffer.skip_exp_multi(6, true);
 
   if buffer.read_bool(true) {
     if buffer.read_bool(true) {
@@ -684,21 +640,11 @@ fn seq_parameter_set(buffer: &mut TSStreamBuffer, st: &mut State) {
     tier_flag: st.tier_flag,
     profile_idc: st.profile_idc,
     level_idc: st.level_idc,
-    pic_width_in_luma_samples,
-    pic_height_in_luma_samples,
-    conf_win_left_offset,
-    conf_win_right_offset,
-    conf_win_top_offset,
-    conf_win_bottom_offset,
-    video_parameter_set_id: video_parameter_set_id as u8,
     chroma_format_idc: chroma_format_idc as u8,
-    separate_colour_plane_flag,
-    log2_max_pic_order_cnt_lsb_minus4: log2_max_pic_order_cnt_lsb_minus4 as u8,
     bit_depth_luma_minus8: bit_depth_luma_minus8 as u8,
     bit_depth_chroma_minus8: bit_depth_chroma_minus8 as u8,
     general_progressive_source_flag: st.general_progressive_source_flag,
     general_interlaced_source_flag: st.general_interlaced_source_flag,
-    general_frame_only_constraint_flag: st.general_frame_only_constraint_flag,
     valid: true,
   };
 
@@ -734,8 +680,8 @@ fn pic_parameter_set(buffer: &mut TSStreamBuffer, st: &mut State) {
   buffer.bs_skip_bits(1, true);
   let num_extra_slice_header_bits = buffer.read_bits2(3, true) as u8;
   buffer.bs_skip_bits(2, true);
-  let num_ref_idx_l0_default_active_minus1 = buffer.read_exp(true);
-  let num_ref_idx_l1_default_active_minus1 = buffer.read_exp(true);
+  buffer.read_exp(true); // num_ref_idx_l0_default_active_minus1
+  buffer.read_exp(true); // num_ref_idx_l1_default_active_minus1
   buffer.skip_exp(true);
   buffer.bs_skip_bits(2, true);
   if buffer.read_bool(true) {
@@ -788,12 +734,8 @@ fn pic_parameter_set(buffer: &mut TSStreamBuffer, st: &mut State) {
     }
   }
   st.extended.pic_parameter_sets[id] = PicParameterSet {
-    seq_parameter_set_id: pps_seq_parameter_set_id as u8,
-    num_ref_idx_l0_default_active_minus1: num_ref_idx_l0_default_active_minus1 as u8,
-    num_ref_idx_l1_default_active_minus1: num_ref_idx_l1_default_active_minus1 as u8,
     num_extra_slice_header_bits,
     dependent_slice_segments_enabled_flag,
-    valid: true,
   };
 }
 
@@ -992,7 +934,7 @@ fn sei_buffering_period_xxl(
       return;
     }
   };
-  for _ in 0..xxl.sched_sel.len() {
+  for _ in 0..xxl.cpb_count {
     buffer.bs_skip_bits(xxl_common.initial_cpb_removal_delay_length_minus1 as u32 + 1, true);
     buffer.bs_skip_bits(xxl_common.initial_cpb_removal_delay_length_minus1 as u32 + 1, true);
     if xxl_common.sub_pic_hrd_params_present_flag || irap {
@@ -1142,16 +1084,9 @@ fn vui_parameters(
   out: &mut VUIParameters,
   st: &mut State,
 ) {
-  let mut xxl_common = XXLCommon::default();
-  let mut nal_o: Option<XXL> = Some(XXL::default());
-  let mut vcl_o: Option<XXL> = Some(XXL::default());
-
-  let mut num_units_in_tick = u32::MAX;
-  let mut time_scale = u32::MAX;
-  let mut sar_width = u16::MAX;
-  let mut sar_height = u16::MAX;
-  let mut aspect_ratio_idc: u8 = 0;
-  let mut video_format: u8 = 5;
+  let mut xxl_common = None;
+  let mut nal = None;
+  let mut vcl = None;
   let mut video_full_range_flag: u8 = 0;
   let mut colour_primaries: u8 = 2;
   let mut transfer_characteristics: u8 = 2;
@@ -1159,19 +1094,16 @@ fn vui_parameters(
   let mut colour_description_present_flag = false;
 
   let aspect_ratio_info_present_flag = buffer.read_bool(true);
-  if aspect_ratio_info_present_flag {
-    aspect_ratio_idc = buffer.read_bits2(8, true) as u8;
-    if aspect_ratio_idc == 0xFF {
-      sar_width = buffer.read_bits4(16, true) as u16;
-      sar_height = buffer.read_bits4(16, true) as u16;
-    }
+  if aspect_ratio_info_present_flag && buffer.read_bits2(8, true) == 0xFF {
+    buffer.read_bits4(16, true); // sar_width
+    buffer.read_bits4(16, true); // sar_height
   }
   if buffer.read_bool(true) {
     buffer.bs_skip_bits(1, true);
   }
   let video_signal_type_present_flag = buffer.read_bool(true);
   if video_signal_type_present_flag {
-    video_format = buffer.read_bits2(3, true) as u8;
+    buffer.read_bits2(3, true); // video_format
     video_full_range_flag = buffer.read_bits2(1, true) as u8;
     colour_description_present_flag = buffer.read_bool(true);
     if colour_description_present_flag {
@@ -1193,24 +1125,20 @@ fn vui_parameters(
   }
   let timing_info_present_flag = buffer.read_bool(true);
   if timing_info_present_flag {
-    num_units_in_tick = buffer.read_bits8(32, true) as u32;
-    time_scale = buffer.read_bits8(32, true) as u32;
+    buffer.read_bits8(32, true); // num_units_in_tick
+    buffer.read_bits8(32, true); // time_scale
     if buffer.read_bool(true) {
       buffer.skip_exp(true);
     }
     if buffer.read_bool(true) {
-      let mut common: Option<XXLCommon> = None;
       hrd_parameters(
         buffer,
         true,
         video_param_set_item.vps_max_sub_layers as u32,
-        &mut common,
-        &mut nal_o,
-        &mut vcl_o,
+        &mut xxl_common,
+        &mut nal,
+        &mut vcl,
       );
-      if let Some(c) = common {
-        xxl_common = c;
-      }
     }
   }
   if buffer.read_bool(true) {
@@ -1221,24 +1149,16 @@ fn vui_parameters(
   }
 
   *out = VUIParameters {
-    nal: nal_o.filter(|x| !x.sched_sel.is_empty()),
-    vcl: vcl_o.filter(|x| !x.sched_sel.is_empty()),
-    xxl_common: if xxl_common.valid { Some(xxl_common) } else { None },
-    num_units_in_tick,
-    time_scale,
-    sar_width,
-    sar_height,
-    aspect_ratio_idc,
-    video_format,
+    nal,
+    vcl,
+    xxl_common,
     video_full_range_flag,
     colour_primaries,
     transfer_characteristics,
     matrix_coefficients,
-    aspect_ratio_info_present_flag,
     video_signal_type_present_flag,
     frame_field_info_present_flag,
     colour_description_present_flag,
-    timing_info_present_flag,
   };
 }
 
@@ -1313,7 +1233,7 @@ fn profile_tier_level(buffer: &mut TSStreamBuffer, sub_layer_count: u32, st: &mu
   st.general_progressive_source_flag = buffer.read_bool(true);
   st.general_interlaced_source_flag = buffer.read_bool(true);
   buffer.bs_skip_bits(1, true);
-  st.general_frame_only_constraint_flag = buffer.read_bool(true);
+  buffer.read_bool(true); // general_frame_only_constraint_flag
   buffer.bs_skip_bits(44, true);
   st.level_idc = buffer.read_bits2(8, true) as u32;
 
@@ -1348,9 +1268,6 @@ fn hrd_parameters(
   nal: &mut Option<XXL>,
   vcl: &mut Option<XXL>,
 ) {
-  let mut bit_rate_scale: u8 = 0;
-  let mut cpb_size_scale: u8 = 0;
-  let mut du_cpb_removal_delay_increment_length_minus1: u8 = 0;
   let mut dpb_output_delay_du_length_minus1: u8 = 0;
   let mut initial_cpb_removal_delay_length_minus1: u8 = 0;
   let mut au_cpb_removal_delay_length_minus1: u8 = 0;
@@ -1366,12 +1283,12 @@ fn hrd_parameters(
       sub_pic_hrd_params_present_flag = buffer.read_bool(true);
       if sub_pic_hrd_params_present_flag {
         buffer.bs_skip_bits(8, true);
-        du_cpb_removal_delay_increment_length_minus1 = buffer.read_bits2(5, true) as u8;
+        buffer.read_bits2(5, true); // du_cpb_removal_delay_increment_length_minus1
         buffer.bs_skip_bits(1, true);
         dpb_output_delay_du_length_minus1 = buffer.read_bits2(5, true) as u8;
       }
-      bit_rate_scale = buffer.read_bits2(4, true) as u8;
-      cpb_size_scale = buffer.read_bits2(4, true) as u8;
+      buffer.read_bits2(4, true); // bit_rate_scale
+      buffer.read_bits2(4, true); // cpb_size_scale
       if sub_pic_hrd_params_present_flag {
         buffer.bs_skip_bits(4, true);
       }
@@ -1403,63 +1320,45 @@ fn hrd_parameters(
     if nal_hrd_parameters_present_flag || vcl_hrd_parameters_present_flag {
       *xxl_common = Some(XXLCommon {
         sub_pic_hrd_params_present_flag,
-        du_cpb_removal_delay_increment_length_minus1: du_cpb_removal_delay_increment_length_minus1 as u16,
         dpb_output_delay_du_length_minus1: dpb_output_delay_du_length_minus1 as u16,
         initial_cpb_removal_delay_length_minus1: initial_cpb_removal_delay_length_minus1 as u16,
         au_cpb_removal_delay_length_minus1: au_cpb_removal_delay_length_minus1 as u16,
         dpb_output_delay_length_minus1: dpb_output_delay_length_minus1 as u16,
-        valid: true,
       });
     }
     if nal_hrd_parameters_present_flag {
-      sub_layer_hrd_parameters(
+      *nal = Some(sub_layer_hrd_parameters(
         buffer,
-        xxl_common.as_ref(),
-        bit_rate_scale,
-        cpb_size_scale,
+        sub_pic_hrd_params_present_flag,
         cpb_cnt_minus1,
-        nal,
-      );
+      ));
     }
     if vcl_hrd_parameters_present_flag {
-      sub_layer_hrd_parameters(
+      *vcl = Some(sub_layer_hrd_parameters(
         buffer,
-        xxl_common.as_ref(),
-        bit_rate_scale,
-        cpb_size_scale,
+        sub_pic_hrd_params_present_flag,
         cpb_cnt_minus1,
-        vcl,
-      );
+      ));
     }
   }
 }
 
 fn sub_layer_hrd_parameters(
   buffer: &mut TSStreamBuffer,
-  xxl_common: Option<&XXLCommon>,
-  bit_rate_scale: u8,
-  cpb_size_scale: u8,
+  sub_pic_hrd_params_present_flag: bool,
   cpb_cnt_minus1: u32,
-  out: &mut Option<XXL>,
-) {
-  let mut sched_sel: Vec<XXLData> = Vec::with_capacity(cpb_cnt_minus1 as usize + 1);
+) -> XXL {
   for _ in 0..=cpb_cnt_minus1 {
-    let bit_rate_value_minus1 = buffer.read_exp(true);
-    let bit_rate_value = ((bit_rate_value_minus1 as u64 + 1) * (1u64 << (6 + bit_rate_scale as u32))) as u64;
-    let cpb_size_value_minus1 = buffer.read_exp(true);
-    let cpb_size_value = ((cpb_size_value_minus1 as u64 + 1) * (1u64 << (4 + cpb_size_scale as u32))) as u64;
-    if xxl_common.map(|x| x.sub_pic_hrd_params_present_flag).unwrap_or(false) {
-      buffer.skip_exp(true);
-      buffer.skip_exp(true);
+    buffer.read_exp(true); // bit_rate_value_minus1
+    buffer.read_exp(true); // cpb_size_value_minus1
+    if sub_pic_hrd_params_present_flag {
+      buffer.skip_exp_multi(2, true);
     }
-    let cbr_flag = buffer.read_bool(true);
-    sched_sel.push(XXLData {
-      bit_rate_value,
-      cpb_size_value,
-      cbr_flag,
-    });
+    buffer.read_bool(true); // cbr_flag
   }
-  *out = Some(XXL { sched_sel });
+  XXL {
+    cpb_count: cpb_cnt_minus1 + 1,
+  }
 }
 
 #[cfg(test)]
@@ -1755,6 +1654,47 @@ mod tests {
         }
       }
       out
+    }
+  }
+
+  #[test]
+  fn hrd_buffer_count_keeps_buffering_period_aligned() {
+    for sub_pic in [false, true] {
+      let mut bits = Bits::new();
+      bits.u(1, 2); // VCL HRD only
+      bits.u(sub_pic as u64, 1);
+      if sub_pic {
+        bits.u(0, 8 + 5 + 1 + 5);
+      }
+      bits.u(0, 4 + 4); // bit rate and CPB size scales
+      if sub_pic {
+        bits.u(0, 4);
+      }
+      bits.u(3, 5); // four-bit initial delays
+      bits.u(0, 5 + 5);
+      bits.u(1, 1); // fixed picture rate
+      bits.ue(0);
+      bits.ue(1); // two coded picture buffers
+      for _ in 0..2 {
+        bits.ue(10);
+        bits.ue(20);
+        if sub_pic {
+          bits.ue(1);
+          bits.ue(2);
+        }
+        bits.u(1, 1);
+      }
+      bits.u(0, if sub_pic { 32 } else { 16 }); // initial delay pairs
+      bits.u(0xAB, 8);
+
+      let bytes = bits.bytes();
+      let mut buffer = TSStreamBuffer::new(&bytes);
+      let (mut common, mut nal, mut vcl) = (None, None, None);
+      hrd_parameters(&mut buffer, true, 0, &mut common, &mut nal, &mut vcl);
+      assert!(nal.is_none());
+      assert_eq!(vcl.as_ref().unwrap().cpb_count, 2);
+      sei_buffering_period_xxl(&mut buffer, common.as_ref(), false, vcl.as_ref(), 0);
+      assert_eq!(buffer.read_bits2(8, true), 0xAB);
     }
   }
 

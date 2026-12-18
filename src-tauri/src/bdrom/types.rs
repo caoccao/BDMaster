@@ -272,9 +272,9 @@ impl TSStreamType {
     }
   }
 
-  /// BDInfo's `TSStream.CodecAltName`, used for the quick-summary report lines.
-  /// Like `CodecName`/`CodecShortName`, the Atmos / DTS:X variants depend on
-  /// the parsed extension flag (`has_extensions`).
+  /// BDInfo's `TSStream.CodecAltName` reference labels for parity tests.
+  /// The frontend renders the quick-summary report.
+  #[cfg(test)]
   pub fn codec_alt_name(self, has_extensions: bool) -> &'static str {
     match self {
       Self::MPEG1Video => "MPEG-1",

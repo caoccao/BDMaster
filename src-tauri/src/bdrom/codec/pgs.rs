@@ -26,7 +26,6 @@ use crate::protocol::TSStreamInfo;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Frame {
-  pub started: bool,
   pub forced: bool,
   pub finished: bool,
 }
@@ -98,7 +97,6 @@ fn read_pcs(stream: &mut TSStreamInfo, buffer: &mut TSStreamBuffer, state: &mut 
     let _ = buffer.read_bits2(16, false);
 
     state.last_frame = Frame {
-      started: true,
       forced: (forced & 0x40) == 0x40,
       finished: false,
     };

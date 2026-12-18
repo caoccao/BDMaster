@@ -100,7 +100,6 @@ enum PartitionMap {
   /// Type 2 Metadata Partition. Logical addresses are resolved through a
   /// metadata file whose extents are loaded once at open time.
   Metadata {
-    partition_number: u16,
     metadata_extents: Vec<(u32 /* phys LBA */, u32 /* length bytes */)>,
     metadata_size: u64,
   },
@@ -125,6 +124,8 @@ pub struct UdfDirEntry {
   pub icb: LongAd,
   pub is_directory: bool,
   pub is_parent: bool,
+  // Hidden files participate in scans like any other file.
+  #[cfg(test)]
   pub is_hidden: bool,
   pub is_deleted: bool,
 }
@@ -340,7 +341,6 @@ impl UdfImage {
             }
           }
           partition_maps.push(PartitionMap::Metadata {
-            partition_number: underlying_partition_number,
             metadata_extents,
             metadata_size: meta_fe.size,
           });
@@ -417,7 +417,6 @@ impl UdfImage {
       PartitionMap::Metadata {
         metadata_extents,
         metadata_size,
-        ..
       } => {
         let mut byte_offset_in_meta = lbn as u64 * SECTOR_SIZE as u64;
         if byte_offset_in_meta >= *metadata_size {
@@ -461,7 +460,6 @@ impl UdfImage {
       PartitionMap::Metadata {
         metadata_extents,
         metadata_size,
-        ..
       } => {
         let mut runs: Vec<(u64, u64)> = Vec::new();
         let mut remaining = length_bytes as u64;
@@ -757,6 +755,7 @@ fn parse_fids(buf: &[u8]) -> Result<Vec<UdfDirEntry>> {
       icb,
       is_directory: (characteristics & 0x2) != 0,
       is_parent,
+      #[cfg(test)]
       is_hidden: (characteristics & 0x1) != 0,
       is_deleted: (characteristics & 0x4) != 0,
     });

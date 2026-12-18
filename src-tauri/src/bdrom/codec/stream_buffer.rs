@@ -20,12 +20,7 @@
  * this abstraction, including the H.26x emulation-prevention-byte skip.
  */
 
-#[derive(Debug, Clone, Copy)]
-pub enum SeekOrigin {
-  Begin,
-  Current,
-  End,
-}
+use std::io::SeekFrom;
 
 pub struct TSStreamBuffer<'a> {
   data: &'a [u8],
@@ -52,14 +47,13 @@ impl<'a> TSStreamBuffer<'a> {
     self.pos
   }
 
-  pub fn seek(&mut self, offset: i64, origin: SeekOrigin) {
-    let base = match origin {
-      SeekOrigin::Begin => 0,
-      SeekOrigin::Current => self.pos as i64,
-      SeekOrigin::End => self.data.len() as i64,
+  pub fn seek(&mut self, origin: SeekFrom) {
+    let target = match origin {
+      SeekFrom::Start(offset) => offset,
+      SeekFrom::Current(offset) => (self.pos as u64).saturating_add_signed(offset),
+      SeekFrom::End(offset) => (self.data.len() as u64).saturating_add_signed(offset),
     };
-    let target = base + offset;
-    self.pos = target.max(0).min(self.data.len() as i64) as usize;
+    self.pos = target.min(self.data.len() as u64) as usize;
   }
 
   pub fn begin_read(&mut self) {
@@ -242,10 +236,6 @@ impl<'a> TSStreamBuffer<'a> {
     value
   }
 
-  pub fn read_bits8_default(&mut self, bits: u32) -> u64 {
-    self.read_bits8(bits, false)
-  }
-
   pub fn bs_skip_bits(&mut self, bits: u32, skip_h26x: bool) {
     let count = bits / 16 + if bits % 16 > 0 { 1 } else { 0 };
     let mut bits_read: u32 = 0;
@@ -303,10 +293,6 @@ impl<'a> TSStreamBuffer<'a> {
     (info_d as u32).wrapping_sub(1).wrapping_add(extra)
   }
 
-  pub fn read_exp_default(&mut self) -> u32 {
-    self.read_exp(false)
-  }
-
   pub fn skip_exp(&mut self, skip_h26x: bool) {
     let mut leading_zeros: u32 = 0;
     while self.data_bit_stream_remain() > 0 && !self.read_bool(skip_h26x) {
@@ -318,32 +304,21 @@ impl<'a> TSStreamBuffer<'a> {
     self.bs_skip_bits(leading_zeros, skip_h26x);
   }
 
-  pub fn skip_exp_default(&mut self) {
-    self.skip_exp(false);
-  }
-
   pub fn skip_exp_multi(&mut self, num: u32, skip_h26x: bool) {
     for _ in 0..num {
       self.skip_exp(skip_h26x);
     }
   }
 
-  pub fn skip_exp_multi_default(&mut self, num: u32) {
-    self.skip_exp_multi(num, false);
-  }
-
   /// Signed exp-golomb (se(v) in H.26x).
+  #[cfg(test)]
   pub fn read_se(&mut self, skip_h26x: bool) -> i32 {
     let ue = self.read_exp(skip_h26x) as i32;
     if ue & 1 == 1 { (ue + 1) / 2 } else { -(ue / 2) }
   }
 
-  pub fn read_se_default(&mut self) -> i32 {
-    self.read_se(false)
-  }
-
   pub fn data_bit_stream_remain(&self) -> i64 {
-    (self.data.len() as i64 - self.pos as i64) * 8 - self.skip_bits as i64
+    self.data_bit_stream_remain_bytes() * 8 - self.skip_bits as i64
   }
 
   pub fn data_bit_stream_remain_bytes(&self) -> i64 {
@@ -383,15 +358,15 @@ mod tests {
   fn read_bits8_reads_64_bits_and_high_halves() {
     let data = [0xAB, 0xCD, 0xEF, 0x12, 0x34, 0x56, 0x78, 0x9A];
     let mut b = TSStreamBuffer::new(&data);
-    assert_eq!(b.read_bits8_default(64), 0xABCD_EF12_3456_789A);
+    assert_eq!(b.read_bits8(64, false), 0xABCD_EF12_3456_789A);
 
     let mut b2 = TSStreamBuffer::new(&data);
     // The top 32 bits are the first four bytes.
-    assert_eq!(b2.read_bits8_default(32), 0xABCD_EF12);
+    assert_eq!(b2.read_bits8(32, false), 0xABCD_EF12);
 
     let mut b3 = TSStreamBuffer::new(&data);
     // 40 bits -> first five bytes worth of MSB-aligned data.
-    assert_eq!(b3.read_bits8_default(40), 0xABCD_EF12_34);
+    assert_eq!(b3.read_bits8(40, false), 0xABCD_EF12_34);
   }
 
   #[test]
@@ -440,9 +415,9 @@ mod tests {
     // ue(v): "1"=0, "010"=1, "011"=2 -> bits 1 010 011 = 0b1010_0110.
     let data = [0b1010_0110];
     let mut b = TSStreamBuffer::new(&data);
-    assert_eq!(b.read_exp_default(), 0);
-    assert_eq!(b.read_exp_default(), 1);
-    assert_eq!(b.read_exp_default(), 2);
+    assert_eq!(b.read_exp(false), 0);
+    assert_eq!(b.read_exp(false), 1);
+    assert_eq!(b.read_exp(false), 2);
   }
 
   #[test]
@@ -450,9 +425,9 @@ mod tests {
     // se(v): ue 0 -> 0, ue 1 -> +1, ue 2 -> -1.
     let data = [0b1010_0110];
     let mut b = TSStreamBuffer::new(&data);
-    assert_eq!(b.read_se_default(), 0);
-    assert_eq!(b.read_se_default(), 1);
-    assert_eq!(b.read_se_default(), -1);
+    assert_eq!(b.read_se(false), 0);
+    assert_eq!(b.read_se(false), 1);
+    assert_eq!(b.read_se(false), -1);
   }
 
   #[test]
@@ -469,15 +444,15 @@ mod tests {
   fn seek_clamps_within_bounds() {
     let data = [0u8; 8];
     let mut b = TSStreamBuffer::new(&data);
-    b.seek(4, SeekOrigin::Begin);
+    b.seek(SeekFrom::Start(4));
     assert_eq!(b.position(), 4);
-    b.seek(-2, SeekOrigin::Current);
+    b.seek(SeekFrom::Current(-2));
     assert_eq!(b.position(), 2);
-    b.seek(0, SeekOrigin::End);
+    b.seek(SeekFrom::End(0));
     assert_eq!(b.position(), 8);
-    b.seek(100, SeekOrigin::Begin); // clamps to len
+    b.seek(SeekFrom::Start(100)); // clamps to len
     assert_eq!(b.position(), 8);
-    b.seek(-100, SeekOrigin::Begin); // clamps to 0
+    b.seek(SeekFrom::Current(-100)); // clamps to 0
     assert_eq!(b.position(), 0);
   }
 
@@ -508,7 +483,7 @@ mod tests {
     let data = [0xFF];
     let mut b = TSStreamBuffer::new(&data);
     // Reading well past the end returns zero/false, never panics.
-    let _ = b.read_bits8_default(64);
+    let _ = b.read_bits8(64, false);
     let _ = b.read_bits4_default(32);
     assert!(!b.read_bool_default());
     assert_eq!(b.read_byte_default(), 0);

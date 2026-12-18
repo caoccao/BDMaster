@@ -26,10 +26,10 @@
 
 use anyhow::Result;
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::Path;
+use std::io::Read;
 use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::{fs::File, io::BufReader, path::Path};
 
 /// What the scanner should do after a PES dispatch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +77,8 @@ where
   )
 }
 
-pub fn scan_m2ts_from_reader<R: Read>(reader: R) -> Result<M2tsScanResult> {
+#[cfg(test)]
+fn scan_m2ts_from_reader<R: Read>(reader: R) -> Result<M2tsScanResult> {
   scan_inner(reader, |_, _, _, _| PesAction::Continue, |_| {})
 }
 
@@ -92,7 +93,9 @@ pub struct M2tsScanResult {
   pub duration_seconds: f64,
   pub streams: HashMap<u16, StreamStats>,
   pub bitrate_samples: Vec<(f64, u64)>,
+  #[cfg(test)]
   pub program_pmt_pids: Vec<u16>,
+  #[cfg(test)]
   pub pcr_pid: Option<u16>,
 }
 
@@ -103,22 +106,21 @@ pub struct M2tsScanProgress {
   pub streams: HashMap<u16, StreamStats>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StreamStats {
-  pub pid: u16,
-  pub stream_type: u8,
   pub total_bytes: u64,
-  pub packet_count: u64,
-  /// Presentation time covered by the video timing windows for this PID.
-  pub packet_seconds: f64,
   /// PTS/DTS-aligned payload windows. Full scan uses these to attribute
   /// packets and elementary-stream bytes to exact playlist clip ranges.
   pub diagnostics: Vec<StreamDiagnostic>,
-  /// First reassembled PES payload (without the PES header) up to ~64KB.
-  /// Used by codec parsers to extract format details.
+  // Extra observations for the parser tests. Production delivers PES and
+  // stream types directly to the callback.
+  #[cfg(test)]
+  pub stream_type: u8,
+  #[cfg(test)]
   pub pes_sample: Vec<u8>,
-  /// PUSI-marked partial PES we are currently building, used to fill pes_sample.
+  #[cfg(test)]
   pub pes_in_progress: Vec<u8>,
+  #[cfg(test)]
   pub pes_started: bool,
 }
 
@@ -208,7 +210,8 @@ const SAMPLE_INTERVAL_SECONDS: f64 = 1.0;
 
 /// Streaming scan from a path. Equivalent to `scan_inner` over a buffered
 /// `File`.
-pub fn scan_m2ts_streaming<F>(path: &Path, on_pes: F) -> Result<M2tsScanResult>
+#[cfg(test)]
+fn scan_m2ts_streaming<F>(path: &Path, on_pes: F) -> Result<M2tsScanResult>
 where
   F: FnMut(u16, u8, &[u8], &HashMap<u16, u8>) -> PesAction,
 {
@@ -224,24 +227,21 @@ where
   P: FnMut(M2tsScanProgress),
 {
   let mut reader = reader;
-  let mut pmt_pid_set = std::collections::HashSet::<u16>::new();
   let mut pmt_pid_flags = [false; MAX_PID];
-  let mut pmt_pids: Vec<u16> = Vec::new();
   let mut pid_to_stream_type: HashMap<u16, u8> = HashMap::new();
   let mut psi_assemblers: HashMap<u16, PsiSectionAssembler> = HashMap::new();
   let mut stream_type_by_pid = [0u8; MAX_PID];
   let mut pid_seen = [false; MAX_PID];
   let mut seen_pids: Vec<u16> = Vec::new();
   let mut total_bytes_by_pid = [0u64; MAX_PID];
-  let mut packet_count_by_pid = [0u64; MAX_PID];
   let mut pending_pes: HashMap<u16, PendingPes> = HashMap::new();
-  let mut first_pes_samples: HashMap<u16, Vec<u8>> = HashMap::new();
   // PIDs whose PES we no longer need to reassemble. Once a stream's codec
   // has been initialized (and it's not PGS, which keeps accumulating
   // caption counts), the callback returns `SkipPid` and we skip the
   // expensive per-packet payload extend for that PID.
   let mut skip_pids = [false; MAX_PID];
   let mut total_bytes: u64 = 0;
+  #[cfg(test)]
   let mut pcr_pid: Option<u16> = None;
   let mut first_pcr_27mhz: Option<i128> = None;
   let mut last_pcr_27mhz: Option<i128> = None;
@@ -251,7 +251,6 @@ where
   let mut last_video_timestamp: Option<i64> = None;
   let mut window_bytes_by_pid = [0u64; MAX_PID];
   let mut window_packets_by_pid = [0u64; MAX_PID];
-  let mut packet_seconds_by_pid = [0.0f64; MAX_PID];
   let mut diagnostics_by_pid: HashMap<u16, Vec<StreamDiagnostic>> = HashMap::new();
 
   let mut first_atc_27mhz: Option<i128> = None;
@@ -317,7 +316,6 @@ where
         pid_seen[pid_index] = true;
         seen_pids.push(pid);
       }
-      packet_count_by_pid[pid_index] += 1;
       window_packets_by_pid[pid_index] += 1;
 
       let mut payload_offset = 4usize;
@@ -342,7 +340,10 @@ where
             let pcr27 = base as i128 * 300 + ext as i128;
             if first_pcr_27mhz.is_none() {
               first_pcr_27mhz = Some(pcr27);
-              pcr_pid = Some(pid);
+              #[cfg(test)]
+              {
+                pcr_pid = Some(pid);
+              }
             }
             last_pcr_27mhz = Some(pcr27);
           }
@@ -356,7 +357,7 @@ where
 
       if pid == 0 {
         for section in psi_assemblers.entry(pid).or_default().push(payload, payload_unit_start) {
-          parse_pat_section(&section, &mut pmt_pids, &mut pmt_pid_set, &mut pmt_pid_flags);
+          parse_pat_section(&section, &mut pmt_pid_flags);
         }
       } else if pmt_pid_flags[pid_index] {
         for section in psi_assemblers.entry(pid).or_default().push(payload, payload_unit_start) {
@@ -406,7 +407,6 @@ where
                       &stream_type_by_pid,
                       &mut window_bytes_by_pid,
                       &mut window_packets_by_pid,
-                      &mut packet_seconds_by_pid,
                       &mut diagnostics_by_pid,
                     );
                   }
@@ -424,11 +424,6 @@ where
             if take > 0 {
               total_bytes_by_pid[pid_index] += take as u64;
               window_bytes_by_pid[pid_index] += take as u64;
-              let sample = first_pes_samples.entry(pid).or_default();
-              if sample.len() < 64 * 1024 {
-                let sample_take = take.min(64 * 1024 - sample.len());
-                sample.extend_from_slice(&available_payload[..sample_take]);
-              }
             }
 
             let remaining = header.payload_length.map(|n| n.saturating_sub(take));
@@ -462,11 +457,6 @@ where
             if take > 0 {
               total_bytes_by_pid[pid_index] += take as u64;
               window_bytes_by_pid[pid_index] += take as u64;
-              let sample = first_pes_samples.entry(pid).or_default();
-              if sample.len() < 64 * 1024 {
-                let sample_take = take.min(64 * 1024 - sample.len());
-                sample.extend_from_slice(&payload[..sample_take]);
-              }
               if !skip_pids[pid_index] {
                 pending.data.extend_from_slice(&payload[..take]);
               }
@@ -513,9 +503,7 @@ where
       on_progress(build_progress_snapshot(
         total_bytes,
         &seen_pids,
-        &stream_type_by_pid,
         &total_bytes_by_pid,
-        &packet_count_by_pid,
         first_pcr_27mhz,
         last_pcr_27mhz,
         first_atc_27mhz,
@@ -541,15 +529,11 @@ where
     stats.insert(
       pid,
       StreamStats {
-        pid,
+        #[cfg(test)]
         stream_type: stream_type_by_pid[pid_index],
         total_bytes: total_bytes_by_pid[pid_index],
-        packet_count: packet_count_by_pid[pid_index],
-        packet_seconds: packet_seconds_by_pid[pid_index],
         diagnostics: diagnostics_by_pid.remove(&pid).unwrap_or_default(),
-        pes_sample: first_pes_samples.remove(&pid).unwrap_or_default(),
-        pes_in_progress: Vec::new(),
-        pes_started: false,
+        ..Default::default()
       },
     );
   }
@@ -564,7 +548,9 @@ where
     duration_seconds,
     streams: stats,
     bitrate_samples,
-    program_pmt_pids: pmt_pids,
+    #[cfg(test)]
+    program_pmt_pids: pmt_pids(&pmt_pid_flags),
+    #[cfg(test)]
     pcr_pid,
   })
 }
@@ -641,7 +627,6 @@ fn flush_timing_windows(
   stream_type_by_pid: &[u8; MAX_PID],
   window_bytes_by_pid: &mut [u64; MAX_PID],
   window_packets_by_pid: &mut [u64; MAX_PID],
-  packet_seconds_by_pid: &mut [f64; MAX_PID],
   diagnostics_by_pid: &mut HashMap<u16, Vec<StreamDiagnostic>>,
 ) {
   if interval_90k <= 0 {
@@ -664,9 +649,6 @@ fn flush_timing_windows(
       packets: window_packets_by_pid[i],
       has_frame: pid == trigger_pid,
     });
-    if pid == trigger_pid {
-      packet_seconds_by_pid[i] += interval;
-    }
     window_bytes_by_pid[i] = 0;
     window_packets_by_pid[i] = 0;
   }
@@ -679,8 +661,6 @@ pub fn scan_m2ts(path: &Path) -> Result<M2tsScanResult> {
   let mut reader = BufReader::with_capacity(1 << 20, file);
 
   let mut packet = [0u8; M2TS_PACKET_SIZE];
-  let mut pmt_pids: Vec<u16> = Vec::new();
-  let mut pmt_pid_set = std::collections::HashSet::<u16>::new();
   let mut pmt_pid_flags = [false; MAX_PID];
   let mut pid_to_stream_type: HashMap<u16, u8> = HashMap::new();
   let mut stream_type_by_pid = [0u8; MAX_PID];
@@ -780,22 +760,13 @@ pub fn scan_m2ts(path: &Path) -> Result<M2tsScanResult> {
 
     // Per-PID counters.
     let entry = stats.entry(pid).or_insert(StreamStats {
-      pid,
       stream_type: *pid_to_stream_type.get(&pid).unwrap_or(&0),
-      total_bytes: 0,
-      packet_count: 0,
-      packet_seconds: 0.0,
-      diagnostics: Vec::new(),
-      pes_sample: Vec::new(),
-      pes_in_progress: Vec::new(),
-      pes_started: false,
+      ..Default::default()
     });
     entry.total_bytes += payload.len() as u64;
-    entry.packet_count += 1;
 
-    // PES reassembly: only for non-PSI elementary streams (PID != 0 and
-    // not in pmt_pid_set), and only when we still need a sample.
-    if pid != 0 && !pmt_pid_set.contains(&pid) && entry.pes_sample.is_empty() {
+    // Collect a PES sample only for non-PSI elementary streams.
+    if pid != 0 && !pmt_pid_flags[pid as usize] && entry.pes_sample.is_empty() {
       if payload_unit_start && payload.len() >= 9 && payload[0] == 0x00 && payload[1] == 0x00 && payload[2] == 0x01 {
         // Begin PES: skip past the PES header.
         let header_data_length = payload[8] as usize;
@@ -816,8 +787,8 @@ pub fn scan_m2ts(path: &Path) -> Result<M2tsScanResult> {
 
     // PAT / PMT parsing.
     if pid == 0 && payload_unit_start {
-      parse_pat(payload, &mut pmt_pids, &mut pmt_pid_set, &mut pmt_pid_flags);
-    } else if pmt_pid_set.contains(&pid) && payload_unit_start {
+      parse_pat(payload, &mut pmt_pid_flags);
+    } else if pmt_pid_flags[pid as usize] && payload_unit_start {
       parse_pmt(payload, &mut pid_to_stream_type, &mut stream_type_by_pid);
     }
 
@@ -836,9 +807,9 @@ pub fn scan_m2ts(path: &Path) -> Result<M2tsScanResult> {
 
   // Stamp the discovered stream types onto the per-PID stats. Also flush
   // any in-progress PES reassembly into the sample buffer.
-  for stat in stats.values_mut() {
+  for (pid, stat) in &mut stats {
     if stat.stream_type == 0 {
-      stat.stream_type = *pid_to_stream_type.get(&stat.pid).unwrap_or(&0);
+      stat.stream_type = *pid_to_stream_type.get(pid).unwrap_or(&0);
     }
     if stat.pes_sample.is_empty() && !stat.pes_in_progress.is_empty() {
       stat.pes_sample = std::mem::take(&mut stat.pes_in_progress);
@@ -862,30 +833,29 @@ pub fn scan_m2ts(path: &Path) -> Result<M2tsScanResult> {
     duration_seconds,
     streams: stats,
     bitrate_samples,
-    program_pmt_pids: pmt_pids,
+    program_pmt_pids: pmt_pids(&pmt_pid_flags),
     pcr_pid,
   })
 }
 
 #[cfg(test)]
-fn parse_pat(
-  payload: &[u8],
-  pmt_pids: &mut Vec<u16>,
-  pmt_pid_set: &mut std::collections::HashSet<u16>,
-  pmt_pid_flags: &mut [bool; MAX_PID],
-) {
+fn pmt_pids(flags: &[bool; MAX_PID]) -> Vec<u16> {
+  flags
+    .iter()
+    .enumerate()
+    .filter_map(|(pid, &set)| set.then_some(pid as u16))
+    .collect()
+}
+
+#[cfg(test)]
+fn parse_pat(payload: &[u8], pmt_pid_flags: &mut [bool; MAX_PID]) {
   let mut assembler = PsiSectionAssembler::default();
   for section in assembler.push(payload, true) {
-    parse_pat_section(&section, pmt_pids, pmt_pid_set, pmt_pid_flags);
+    parse_pat_section(&section, pmt_pid_flags);
   }
 }
 
-fn parse_pat_section(
-  section: &[u8],
-  pmt_pids: &mut Vec<u16>,
-  pmt_pid_set: &mut std::collections::HashSet<u16>,
-  pmt_pid_flags: &mut [bool; MAX_PID],
-) {
+fn parse_pat_section(section: &[u8], pmt_pid_flags: &mut [bool; MAX_PID]) {
   if section.len() < 8 {
     return;
   }
@@ -906,10 +876,7 @@ fn parse_pat_section(
     let pid = (((section[i + 2] as u16) & 0x1F) << 8) | section[i + 3] as u16;
     i += 4;
     if program_number != 0 {
-      if pmt_pid_set.insert(pid) {
-        pmt_pid_flags[pid as usize] = true;
-        pmt_pids.push(pid);
-      }
+      pmt_pid_flags[pid as usize] = true;
     }
   }
 }
@@ -917,9 +884,7 @@ fn parse_pat_section(
 fn build_progress_snapshot(
   bytes: u64,
   seen_pids: &[u16],
-  stream_type_by_pid: &[u8; MAX_PID],
   total_bytes_by_pid: &[u64; MAX_PID],
-  packet_count_by_pid: &[u64; MAX_PID],
   first_pcr_27mhz: Option<i128>,
   last_pcr_27mhz: Option<i128>,
   first_atc_27mhz: Option<i128>,
@@ -931,15 +896,8 @@ fn build_progress_snapshot(
     streams.insert(
       pid,
       StreamStats {
-        pid,
-        stream_type: stream_type_by_pid[pid_index],
         total_bytes: total_bytes_by_pid[pid_index],
-        packet_count: packet_count_by_pid[pid_index],
-        packet_seconds: 0.0,
-        diagnostics: Vec::new(),
-        pes_sample: Vec::new(),
-        pes_in_progress: Vec::new(),
-        pes_started: false,
+        ..Default::default()
       },
     );
   }
@@ -1440,9 +1398,9 @@ mod tests {
     // SkipPid no further dispatch occurs.
     assert_eq!(count, 1);
     let stats = result.streams.get(&pid).expect("PID seen");
-    // All three PES packets were byte-counted regardless of skipping.
-    assert_eq!(stats.packet_count, 3);
-    assert!(stats.total_bytes > 0);
+    // Each unbounded PES fills the packet after the TS and PES headers.
+    let payload_bytes = TS_PACKET_SIZE - 4 - pes_payload(&[]).len();
+    assert_eq!(stats.total_bytes, 3 * payload_bytes as u64);
   }
 
   #[test]
@@ -1550,18 +1508,13 @@ mod tests {
     .expect("scan succeeds");
     assert_eq!(result.program_pmt_pids, vec![0x0100]);
     // The snapshot builder is also exercised directly to assert its shape.
-    let mut stbp = [0u8; MAX_PID];
-    stbp[0x1011] = 0x1b;
-    let mut tbbp = [0u64; MAX_PID];
-    tbbp[0x1011] = 123;
-    let mut pcbp = [0u64; MAX_PID];
-    pcbp[0x1011] = 4;
+    let mut bytes_by_pid = [0u64; MAX_PID];
+    bytes_by_pid[0x1011] = 123;
+    bytes_by_pid[0x1100] = 45;
     let snap = build_progress_snapshot(
       456,
-      &[0x1011u16],
-      &stbp,
-      &tbbp,
-      &pcbp,
+      &[0x1011, 0x1100],
+      &bytes_by_pid,
       Some(0),
       Some(27_000_000),
       None,
@@ -1569,10 +1522,9 @@ mod tests {
     );
     assert_eq!(snap.bytes, 456);
     assert!((snap.duration_seconds - 1.0).abs() < 1e-9);
-    let s = snap.streams.get(&0x1011).unwrap();
-    assert_eq!(s.stream_type, 0x1b);
-    assert_eq!(s.total_bytes, 123);
-    assert_eq!(s.packet_count, 4);
+    assert_eq!(snap.streams.len(), 2);
+    assert_eq!(snap.streams[&0x1011].total_bytes, 123);
+    assert_eq!(snap.streams[&0x1100].total_bytes, 45);
     // Snapshots may or may not have fired depending on timing; the counter
     // is only referenced so the closure has an observable effect.
     let _ = progress_snapshots;
@@ -1810,25 +1762,24 @@ mod tests {
 
   #[test]
   fn parse_pat_rejects_malformed_sections() {
-    let mut pmt_pids = Vec::new();
-    let mut set = std::collections::HashSet::new();
-    let mut flags = [false; MAX_PID];
+    let assert_ignored = |payload: &[u8]| {
+      let mut flags = [false; MAX_PID];
+      parse_pat(payload, &mut flags);
+      assert!(!flags.contains(&true));
+    };
 
     // Empty payload.
-    parse_pat(&[], &mut pmt_pids, &mut set, &mut flags);
-    assert!(pmt_pids.is_empty());
+    assert_ignored(&[]);
 
     // Wrong table_id (not 0x00).
     let mut wrong = pat_payload(1, 0x0100);
     wrong[1] = 0x42;
-    parse_pat(&wrong, &mut pmt_pids, &mut set, &mut flags);
-    assert!(pmt_pids.is_empty());
+    assert_ignored(&wrong);
 
     // Section header claims more bytes than the payload holds.
     let mut truncated = pat_payload(1, 0x0100);
     truncated[3] = 0x7F; // huge section_length
-    parse_pat(&truncated, &mut pmt_pids, &mut set, &mut flags);
-    assert!(pmt_pids.is_empty());
+    assert_ignored(&truncated);
 
     // program_number == 0 entries (the NIT) are ignored.
     let nit = vec![
@@ -1836,12 +1787,10 @@ mod tests {
       0xE0, 0x10, // pid
       0x00, 0x00, 0x00, 0x00,
     ];
-    parse_pat(&nit, &mut pmt_pids, &mut set, &mut flags);
-    assert!(pmt_pids.is_empty());
+    assert_ignored(&nit);
 
     // A too-short payload (header start beyond available bytes).
-    parse_pat(&[0x05, 0x00], &mut pmt_pids, &mut set, &mut flags);
-    assert!(pmt_pids.is_empty());
+    assert_ignored(&[0x05, 0x00]);
   }
 
   #[test]
@@ -1894,9 +1843,11 @@ mod tests {
     let stats = result.streams.get(&video_pid).expect("video stats");
     assert_eq!(stats.total_bytes, 6, "PES headers and TS stuffing are excluded");
     assert_eq!(stats.diagnostics.len(), 2);
-    assert_eq!(stats.diagnostics.iter().map(|diagnostic| diagnostic.bytes).sum::<u64>(), 4);
+    assert_eq!(stats.diagnostics.iter().map(|d| d.bytes).sum::<u64>(), 4);
+    assert_eq!(stats.diagnostics.iter().map(|d| d.packets).sum::<u64>(), 3);
     assert!(stats.diagnostics.iter().all(|diagnostic| diagnostic.has_frame));
-    assert!((stats.packet_seconds - 2.0).abs() < 1e-9);
+    let packet_seconds: f64 = stats.diagnostics.iter().map(|d| d.interval).sum();
+    assert!((packet_seconds - 2.0).abs() < 1e-9);
     assert!((result.duration_seconds - 2.0).abs() < 1e-9);
   }
 
