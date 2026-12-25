@@ -29,3 +29,6 @@ byteorder = "1.5"
 ureq = { version = "2", features = ["json"] }
 sysinfo = { version = "0.32", default-features = false, features = ["system"] }
 sys-locale = "0.3.2"
+
+[profile.release]
+trim-paths = "object"

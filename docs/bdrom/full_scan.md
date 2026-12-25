@@ -20,7 +20,7 @@ Background full-disc worker corresponding primarily to BDInfo's full-scan path i
 - Adds hidden PMT streams and special-cases SSIF MVC streams as visible MVC extensions.
 - Builds playlist bitrate samples plus chapter average, 1-/5-/10-second peak, and frame-size metrics from primary-video timing diagnostics.
 - Publishes updated disc snapshots between files and keeps scanning after individual file failures. Every failure is retained in `fileErrors` and shown by the frontend when scanning completes.
-- Progress locks recover poisoned guards so polling remains available after an unrelated worker panic.
+- If the worker panics and unwinds, a drop guard recovers the progress lock, records the failure, and releases the scan slot so another scan can start.
 
 ## Design Notes (intentional differences from BDInfo)
 

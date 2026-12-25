@@ -671,14 +671,15 @@ pub fn set_config(config: Config) -> Result<()> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use std::assert_matches;
 
   #[test]
   fn config_deserialization_uses_defaults_for_missing_nodes() {
     let config: Config = serde_json::from_str("{}").unwrap();
 
     assert!(config.append_on_file_drop);
-    assert!(matches!(config.display_mode, DisplayMode::Auto));
-    assert!(matches!(config.theme, Theme::Ocean));
+    assert_matches!(config.display_mode, DisplayMode::Auto);
+    assert_matches!(config.theme, Theme::Ocean);
     assert!(config.scan.enable_ssif_support);
     assert_eq!(config.scan.fast_scan_seconds, 10);
     assert!(config.scan.filter_looping_playlists);
@@ -686,8 +687,8 @@ mod tests {
     assert_eq!(config.scan.filter_short_playlists_value, 20);
     assert_eq!(config.disc_info_split, 0.5);
     assert_eq!(config.info_panel_split, 0.4);
-    assert!(matches!(config.formatting.bit_rate.precision, FormatPrecision::Two));
-    assert!(matches!(config.formatting.bit_rate.unit, FormatUnit::KMGT));
+    assert_matches!(config.formatting.bit_rate.precision, FormatPrecision::Two);
+    assert_matches!(config.formatting.bit_rate.unit, FormatUnit::KMGT);
     let expected = if cfg!(target_os = "macos") {
       SizeUnits::Decimal
     } else {
@@ -699,7 +700,7 @@ mod tests {
     assert_eq!(config.window.position.y, -1);
     assert_eq!(config.window.size.width, 1200);
     assert_eq!(config.window.size.height, 900);
-    assert!(matches!(config.update.check_interval, UpdateCheckInterval::Weekly));
+    assert_matches!(config.update.check_interval, UpdateCheckInterval::Weekly);
     assert_eq!(
       config.integration.mkv.mkv_toolnix_path,
       ConfigMkv::default().mkv_toolnix_path
@@ -745,12 +746,12 @@ mod tests {
     .unwrap();
 
     assert!(!config.append_on_file_drop);
-    assert!(matches!(config.display_mode, DisplayMode::Dark));
-    assert!(matches!(config.language, Language::Ja));
-    assert!(matches!(config.formatting.bit_rate.unit, FormatUnit::KM));
+    assert_matches!(config.display_mode, DisplayMode::Dark);
+    assert_matches!(config.language, Language::Ja);
+    assert_matches!(config.formatting.bit_rate.unit, FormatUnit::KM);
     assert_eq!(config.formatting.bit_rate.size_units, SizeUnits::Decimal);
-    assert!(matches!(config.formatting.bit_rate.precision, FormatPrecision::Two));
-    assert!(matches!(config.formatting.size.unit, FormatUnit::KMGT));
+    assert_matches!(config.formatting.bit_rate.precision, FormatPrecision::Two);
+    assert_matches!(config.formatting.size.unit, FormatUnit::KMGT);
     assert!(config.scan.enable_ssif_support);
     assert_eq!(config.scan.fast_scan_seconds, 7);
     assert!(config.scan.filter_looping_playlists);
@@ -760,7 +761,7 @@ mod tests {
     assert_eq!(config.window.position.y, -1);
     assert_eq!(config.window.size.width, 1200);
     assert_eq!(config.update.last_version, "1.2.3");
-    assert!(matches!(config.update.check_interval, UpdateCheckInterval::Weekly));
+    assert_matches!(config.update.check_interval, UpdateCheckInterval::Weekly);
     assert_eq!(
       config.integration.mkv.mkv_toolnix_path,
       ConfigMkv::default().mkv_toolnix_path
@@ -809,17 +810,17 @@ mod tests {
 
   #[test]
   fn language_from_locale_tag_maps_supported_locales() {
-    assert!(matches!(Language::default(), Language::EnUS));
-    assert!(matches!(Language::from_locale_tag("de-DE"), Some(Language::De)));
-    assert!(matches!(Language::from_locale_tag("en_US.UTF-8"), Some(Language::EnUS)));
-    assert!(matches!(Language::from_locale_tag("es-MX"), Some(Language::Es)));
-    assert!(matches!(Language::from_locale_tag("fr-CA"), Some(Language::Fr)));
-    assert!(matches!(Language::from_locale_tag("it-IT"), Some(Language::It)));
-    assert!(matches!(Language::from_locale_tag("ja-JP"), Some(Language::Ja)));
-    assert!(matches!(Language::from_locale_tag("zh-Hans-CN"), Some(Language::ZhCN)));
-    assert!(matches!(Language::from_locale_tag("zh-Hant-TW"), Some(Language::ZhTW)));
-    assert!(matches!(Language::from_locale_tag("zh-Hant-HK"), Some(Language::ZhHK)));
-    assert!(matches!(Language::from_locale_tag("zh-MO"), Some(Language::ZhHK)));
-    assert!(matches!(Language::from_locale_tag("C.UTF-8"), None));
+    assert_matches!(Language::default(), Language::EnUS);
+    assert_matches!(Language::from_locale_tag("de-DE"), Some(Language::De));
+    assert_matches!(Language::from_locale_tag("en_US.UTF-8"), Some(Language::EnUS));
+    assert_matches!(Language::from_locale_tag("es-MX"), Some(Language::Es));
+    assert_matches!(Language::from_locale_tag("fr-CA"), Some(Language::Fr));
+    assert_matches!(Language::from_locale_tag("it-IT"), Some(Language::It));
+    assert_matches!(Language::from_locale_tag("ja-JP"), Some(Language::Ja));
+    assert_matches!(Language::from_locale_tag("zh-Hans-CN"), Some(Language::ZhCN));
+    assert_matches!(Language::from_locale_tag("zh-Hant-TW"), Some(Language::ZhTW));
+    assert_matches!(Language::from_locale_tag("zh-Hant-HK"), Some(Language::ZhHK));
+    assert_matches!(Language::from_locale_tag("zh-MO"), Some(Language::ZhHK));
+    assert_matches!(Language::from_locale_tag("C.UTF-8"), None);
   }
 }

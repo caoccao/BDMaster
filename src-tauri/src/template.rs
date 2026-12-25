@@ -179,33 +179,23 @@ pub fn stream_template_values(disc_path: &str, stream_name: &str) -> Result<Stre
     .playlists
     .iter()
     .find(|p| p.stream_clips.iter().any(|c| file_stem_lower(&c.name) == stem))
-    .map(stream_values_from_playlist)
-    .unwrap_or_default();
+    .map_or_default(stream_values_from_playlist);
   Ok(values)
 }
 
 fn file_stem_lower(name: &str) -> String {
   Path::new(name)
     .file_stem()
-    .map(|s| s.to_string_lossy().to_ascii_lowercase())
-    .unwrap_or_default()
+    .map_or_default(|s| s.to_string_lossy().to_ascii_lowercase())
 }
 
 fn stream_values_from_playlist(pl: &PlaylistInfo) -> StreamTemplateValues {
   let (text_count, text_codec_1) = subtitle_count_and_first_codec(&pl.graphics_streams, &pl.text_streams);
   StreamTemplateValues {
     video_count: pl.video_streams.len(),
-    video_codec_1: pl
-      .video_streams
-      .first()
-      .map(|s| s.codec_short_name.clone())
-      .unwrap_or_default(),
+    video_codec_1: pl.video_streams.first().map_or_default(|s| s.codec_short_name.clone()),
     audio_count: pl.audio_streams.len(),
-    audio_codec_1: pl
-      .audio_streams
-      .first()
-      .map(|s| s.codec_short_name.clone())
-      .unwrap_or_default(),
+    audio_codec_1: pl.audio_streams.first().map_or_default(|s| s.codec_short_name.clone()),
     text_count,
     text_codec_1,
   }
@@ -222,10 +212,7 @@ fn subtitle_count_and_first_codec(graphics_streams: &[TSStreamInfo], text_stream
     .chain(text_streams.iter())
     .collect();
   subtitles.sort_by_key(|s| s.pid);
-  let text_codec_1 = subtitles
-    .first()
-    .map(|s| s.codec_short_name.clone())
-    .unwrap_or_default();
+  let text_codec_1 = subtitles.first().map_or_default(|s| s.codec_short_name.clone());
   (subtitles.len(), text_codec_1)
 }
 

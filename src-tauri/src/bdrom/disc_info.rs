@@ -30,11 +30,7 @@ use crate::protocol::{
 pub(crate) fn to_disc_info(bd: &BDRom) -> DiscInfo {
   let scan_config = crate::config::get_config().scan;
   let path_str = bd.path.to_string_lossy().to_string();
-  let disc_name = bd
-    .path
-    .file_name()
-    .map(|n| n.to_string_lossy().to_string())
-    .unwrap_or_default();
+  let disc_name = bd.path.file_name().map_or_default(|n| n.to_string_lossy().to_string());
 
   let has_hevc_streams = bd.playlists.values().any(|pl| {
     pl.playlist_streams

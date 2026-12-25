@@ -34,8 +34,7 @@ pub(crate) fn open_bdrom(path: &Path, use_ssif: bool) -> Result<BDRom> {
   if path.is_file() {
     let ext = path
       .extension()
-      .map(|e| e.to_string_lossy().to_ascii_lowercase())
-      .unwrap_or_default();
+      .map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
     if ext == "iso" {
       return open_bdrom_iso(path, use_ssif);
     }
@@ -69,8 +68,7 @@ fn open_bdrom_native(path: &Path, use_ssif: bool) -> Result<BDRom> {
 
   let volume_label = directory_root
     .file_name()
-    .map(|n| n.to_string_lossy().to_string())
-    .unwrap_or_default();
+    .map_or_default(|n| n.to_string_lossy().to_string());
 
   let size = directory_size(&directory_root);
 
@@ -107,10 +105,7 @@ fn open_bdrom_native(path: &Path, use_ssif: bool) -> Result<BDRom> {
       if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
         if ext.eq_ignore_ascii_case("mpls") {
           if let Ok(bytes) = std::fs::read(&p) {
-            let name = p
-              .file_name()
-              .map(|n| n.to_string_lossy().to_uppercase())
-              .unwrap_or_default();
+            let name = p.file_name().map_or_default(|n| n.to_string_lossy().to_uppercase());
             match parse_mpls_bytes(name, &bytes) {
               Ok(pl) => {
                 playlists.insert(pl.name.clone(), pl);
@@ -143,10 +138,7 @@ fn open_bdrom_native(path: &Path, use_ssif: bool) -> Result<BDRom> {
       let p = entry.path();
       if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
         if ext.eq_ignore_ascii_case("m2ts") {
-          let name = p
-            .file_name()
-            .map(|n| n.to_string_lossy().to_uppercase())
-            .unwrap_or_default();
+          let name = p.file_name().map_or_default(|n| n.to_string_lossy().to_uppercase());
           let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
           stream_files.insert(name, (StreamSource::Native(p), size));
         }
@@ -234,10 +226,7 @@ fn open_bdrom_iso(path: &Path, use_ssif: bool) -> Result<BDRom> {
     let img = image.lock().unwrap_or_else(|e| e.into_inner());
     let lvid = img.volume_label.trim().to_string();
     if lvid.is_empty() {
-      path
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default()
+      path.file_stem().map_or_default(|s| s.to_string_lossy().to_string())
     } else {
       lvid
     }

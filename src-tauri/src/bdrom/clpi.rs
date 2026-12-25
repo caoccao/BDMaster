@@ -71,10 +71,7 @@ fn ascii3(data: &[u8], offset: usize) -> String {
 
 pub fn parse_clpi(path: &Path) -> Result<StreamClipFile> {
   let data = std::fs::read(path)?;
-  let name = path
-    .file_name()
-    .map(|n| n.to_string_lossy().to_uppercase())
-    .unwrap_or_default();
+  let name = path.file_name().map_or_default(|n| n.to_string_lossy().to_uppercase());
   Ok(parse_clpi_bytes(name, data.len() as u64, &data))
 }
 

@@ -255,7 +255,7 @@ pub(crate) fn codec_init(disc: &mut DiscInfo, bd: &BDRom) {
         stub.is_graphics_stream = st.is_graphics();
         stub.is_text_stream = st.is_text();
         let mut boxed = Box::new(stub);
-        let ptr = &mut *boxed as *mut TSStreamInfo;
+        let ptr = Box::as_mut_ptr(&mut boxed);
         synthetic_holders.insert(pid, boxed);
         pid_streams.insert(pid, ptr);
         Some(ptr)

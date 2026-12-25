@@ -27,6 +27,7 @@
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
+use std::mem::DropGuard;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -101,12 +102,21 @@ impl<R: Read> Read for ProgressReader<R> {
 /// immediately. If a scan is already running the call is a no-op so the UI's
 /// disabled-button guard isn't strictly required.
 pub fn start(path: String, state: Arc<FullScanState>) {
+  // Detach the worker. The frontend polls its progress through FullScanState.
+  drop(spawn_worker(path, state, run_worker));
+}
+
+fn spawn_worker(
+  path: String,
+  state: Arc<FullScanState>,
+  worker: impl FnOnce(String, Arc<FullScanState>) -> Result<()> + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
   if state
     .running
     .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
     .is_err()
   {
-    return;
+    return None;
   }
   // Reset the cancel flag from any previous scan run.
   state.cancel.store(false, Ordering::SeqCst);
@@ -134,36 +144,32 @@ pub fn start(path: String, state: Arc<FullScanState>) {
     };
   }
 
-  let state_for_thread = state.clone();
-  std::thread::spawn(move || {
-    let result = run_worker(path, state_for_thread.clone());
-    let cancelled = state_for_thread.cancel.load(Ordering::SeqCst);
-    let mut p = state_for_thread.progress.lock().unwrap_or_else(|e| e.into_inner());
+  // Arm the guard before spawning. A missing result means the worker never
+  // returned, for example because it panicked while holding the progress lock.
+  let worker_state = state.clone();
+  let mut outcome = DropGuard::new(None, move |result: Option<Result<()>>| {
+    let mut p = state.progress.lock().unwrap_or_else(|e| e.into_inner());
     p.is_running = false;
+    p.current_file = None;
     match result {
-      Ok(()) => {
-        if cancelled {
-          p.is_cancelled = true;
-        } else {
-          p.is_completed = true;
-          p.finished_bytes = p.total_bytes;
-        }
+      None => p.error = Some("Full scan worker stopped unexpectedly.".to_owned()),
+      Some(_) if state.cancel.load(Ordering::SeqCst) => p.is_cancelled = true,
+      Some(Ok(())) => {
+        p.is_completed = true;
+        p.finished_bytes = p.total_bytes;
       }
-      Err(err) => {
-        if cancelled {
-          p.is_cancelled = true;
-        } else {
-          p.error = Some(err.to_string());
-          log::error!("Full scan failed: {}", err);
-        }
+      Some(Err(err)) => {
+        p.error = Some(err.to_string());
+        log::error!("Full scan failed: {}", err);
       }
     }
     p.version += 1;
-    drop(p);
-    state_for_thread.running.store(false, Ordering::SeqCst);
-    // Leave the cancel flag set so any in-flight reads still see it; a
-    // subsequent `start()` call resets it. No-op when never raised.
+    // Release the scan slot before a poll can observe the terminal snapshot.
+    state.running.store(false, Ordering::SeqCst);
   });
+  Some(std::thread::spawn(move || {
+    *outcome = Some(worker(path, worker_state));
+  }))
 }
 
 /// Request cancellation of the running scan. Idempotent; safe to call when
@@ -455,7 +461,7 @@ fn scan_one_file(
         stub.is_graphics_stream = st.is_graphics();
         stub.is_text_stream = st.is_text();
         let mut boxed = Box::new(stub);
-        let ptr = &mut *boxed as *mut TSStreamInfo;
+        let ptr = Box::as_mut_ptr(&mut boxed);
         synthetic_holders.insert(pid, boxed);
         pid_streams.insert(pid, ptr);
         Some(ptr)
@@ -2255,6 +2261,55 @@ mod tests {
       pl.graphics_streams.iter().any(|s| s.pid == 0x1200 && s.is_hidden),
       "hidden PGS track attached"
     );
+  }
+
+  #[test]
+  fn worker_panic_publishes_failure_even_with_a_poisoned_progress_lock() {
+    let state = make_state();
+    let worker = spawn_worker("disc".into(), state.clone(), |_, state| {
+      let mut p = state.progress.lock().unwrap();
+      p.current_file = Some("00001.M2TS".into());
+      p.total_bytes = 1024;
+      p.finished_bytes = 512;
+      panic!("simulated scan failure");
+    })
+    .expect("scan started");
+    assert!(worker.join().is_err());
+    assert!(state.progress.is_poisoned());
+
+    let snap = snapshot(&state);
+    assert!(!state.running.load(Ordering::SeqCst));
+    assert!(!snap.is_running);
+    assert!(!snap.is_completed);
+    assert!(!snap.is_cancelled);
+    assert!(snap.current_file.is_none());
+    assert_eq!(snap.finished_bytes, 512);
+    assert_eq!(snap.version, 2);
+    assert_eq!(snap.error.as_deref(), Some("Full scan worker stopped unexpectedly."));
+  }
+
+  #[test]
+  fn scan_can_restart_after_worker_panic() {
+    let state = make_state();
+    let worker = spawn_worker("failed".into(), state.clone(), |_, _| panic!("simulated scan failure"))
+      .expect("first scan started");
+    assert!(worker.join().is_err());
+    assert!(snapshot(&state).error.is_some());
+
+    let tmp = TempDir::new("restart");
+    build_native_disc(tmp.path());
+    let path = tmp.path().to_string_lossy().to_string();
+    spawn_worker(path.clone(), state.clone(), run_worker)
+      .expect("second scan started")
+      .join()
+      .expect("second scan returned normally");
+
+    let snap = snapshot(&state);
+    assert_eq!(snap.path, path);
+    assert!(snap.is_completed, "scan failed: {:?}", snap.error);
+    assert!(snap.error.is_none());
+    assert!(!snap.is_running);
+    assert!(!state.running.load(Ordering::SeqCst));
   }
 
   #[test]

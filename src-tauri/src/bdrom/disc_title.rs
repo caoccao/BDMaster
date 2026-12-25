@@ -43,7 +43,7 @@ pub(crate) fn read_disc_title_iso(img: &mut UdfImage) -> Option<String> {
     None
   }
   let bytes = walk_for_bdmt_eng(img, &meta_dir)?;
-  let text = String::from_utf8_lossy(&bytes).to_string();
+  let text = String::from_utf8_lossy_owned(bytes);
   extract_title_from_xml(&text)
 }
 
